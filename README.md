@@ -3,7 +3,7 @@
 Mobile-first PWA showing San Francisco street cleaning status for each side of every block.
 
 - Map: MapLibre GL, self-hosted PMTiles (GeoJSON fallback). No Mapbox, no tokens.
-- Each side of a block is its own thick line: green solid = no cleaning, amber dashed + clock = cleaning within 1 hour,
+- Each side of a block is its own thick line: green solid = no cleaning, yellow dashed + clock = cleaning within 1 hour,
   red solid + circled x = sweeping now. Every color also has a shape and a text label.
 - Live mode with a 6 hour timelapse (auto-play, scrubber, 1x/2x/4x) and Plan mode with day chips (Today, All, Mon-Sun).
 - Tap a block for an SF-style street sign card per side with its weekly schedule.

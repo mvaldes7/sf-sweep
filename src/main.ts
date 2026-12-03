@@ -6,9 +6,16 @@ import { carRisk, nextText } from "./lib/risk";
 import { openReportForm, reportsEnabled } from "./lib/report-ui";
 import { findSafeSides } from "./lib/safespot";
 import { bindMapViewport, trackHeight } from "./lib/layout";
+// Self-hosted OFL fonts (no Google Fonts CDN); weights match the Curb Watch type scale.
+import "@fontsource/space-grotesk/400.css";
+import "@fontsource/space-grotesk/500.css";
+import "@fontsource/space-grotesk/600.css";
+import "@fontsource/space-grotesk/700.css";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/500.css";
 import "./style.css";
 import { parseAddress, loadAddresses, lookupAddresses, selectAddressSide, type AddressHit } from "./lib/addresses";
-import { GLYPHS_URL, type Scheme, basemapLabelLayers, basemapLayers, basemapSource } from "./lib/basemap";
+import { GLYPHS_URL, basemapLabelLayers, basemapLayers, basemapSource } from "./lib/basemap";
 import { config } from "./config";
 import holidaysJson from "./data/holidays.json";
 import { decodeRule, searchStreets, type SideRecord, type SweepIndex } from "./lib/data";
@@ -41,27 +48,29 @@ let speed = 1;
 let carMarker: maplibregl.Marker | null = null;
 let styleReady = false;
 
-const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-const palette = () => darkQuery.matches
-  ? { bg: "#0b0b0d", water: "#0f1a24", road: "#1c1c22", clear: "#2a9d5c", soon: "#ffc83d", now: "#ff4d5e", casing: "#000000", safe: "#5eead4" }
-  : { bg: "#eef0f3", water: "#cfe0ee", road: "#ffffff", clear: "#3f9d68", soon: "#c98a00", now: "#d7263d", casing: "#ffffff", safe: "#0f766e" };
+/**
+ * Map paint, kept in sync with the CSS tokens in src/style.css (--bg, --clear, --soon, --now, --safe, --fg).
+ * Light-only (Mike's call, Dec 3, 2026). Status hexes are Curb Watch's --sweep-clear / --sweep-soon /
+ * --sweep-active. soonCasing is a darker edge under the dashed "within 1 hr" line so pale yellow still reads
+ * on the warm paper basemap.
+ */
+const PALETTE = { bg: "#eae8de", clear: "#35c26d", soon: "#fbd530", now: "#fd2a37", casing: "#f7f5ef", soonCasing: "#6b5300", safe: "#0f766e", fg: "#212b2e", marker: "#005e5a" };
 
 /** Clear streets stay visible but recede so labels and amber/red read first. */
 const CLEAR_OPACITY = 0.7;
 const GLOW_MINZOOM = 14;
-const scheme = (): Scheme => (darkQuery.matches ? "dark" : "light");
 
 // ---------- map ----------
 const protocol = new Protocol();
 maplibregl.addProtocol("pmtiles", protocol.tile);
 
 function style(): StyleSpecification {
-  const c = palette();
+  const c = PALETTE;
   const s: StyleSpecification = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": c.bg } }] };
   if (config.basemapPmtilesUrl) {
     s.glyphs = location.origin + GLYPHS_URL;
     s.sources.base = basemapSource(config.basemapPmtilesUrl, location.origin);
-    s.layers.push(...basemapLayers(scheme()));
+    s.layers.push(...basemapLayers());
   }
   s.sources.sides = config.pmtilesUrl
     ? { type: "vector", url: `pmtiles://${config.pmtilesUrl}`, promoteId: "fid" }
@@ -75,9 +84,10 @@ function style(): StyleSpecification {
   s.layers.push(
     // glow is a blurred wide line (expensive fill-rate); only worth it when zoomed in
     { id: "sides-glow", type: "line", source: "sides", ...sl, minzoom: GLOW_MINZOOM, layout: { "line-cap": "round" },
-      paint: { "line-color": color, "line-width": wz(2.2), "line-blur": wz(1.2), "line-opacity": ["match", ["coalesce", ["feature-state", "s"], 0], 0, 0, darkQuery.matches ? 0.35 : 0.15] } } as LayerSpecification,
+      paint: { "line-color": color, "line-width": wz(2.2), "line-blur": wz(1.2), "line-opacity": ["match", ["coalesce", ["feature-state", "s"], 0], 0, 0, 0.3] } } as LayerSpecification,
     { id: "sides-casing", type: "line", source: "sides", ...sl, layout: { "line-cap": "round" },
-      paint: { "line-color": c.casing, "line-width": wz(1, 2), "line-opacity": ["match", ["coalesce", ["feature-state", "s"], 0], 1, 0, 2, 0.6, 0.3] } } as LayerSpecification,
+      paint: { "line-color": ["match", ["coalesce", ["feature-state", "s"], 0], 1, c.soonCasing, c.casing], "line-width": wz(1, 2),
+        "line-opacity": ["match", ["coalesce", ["feature-state", "s"], 0], 1, 0.45, 2, 0.6, 0.3] } } as LayerSpecification,
     // solid for clear (green) and sweeping now (red); hidden when amber
     { id: "sides-solid", type: "line", source: "sides", ...sl, layout: { "line-cap": "round" },
       paint: { "line-color": color, "line-width": width, "line-opacity": ["match", ["coalesce", ["feature-state", "s"], 0], 1, 0, 2, 1, CLEAR_OPACITY] } } as LayerSpecification,
@@ -88,7 +98,7 @@ function style(): StyleSpecification {
     { id: "sides-safe", type: "line", source: "sides", ...sl, layout: { "line-cap": "round" },
       paint: { "line-color": c.safe, "line-width": wz(1.5), "line-opacity": ["case", ["==", ["coalesce", ["feature-state", "safe"], 0], 1], 1, 0] } } as LayerSpecification,
   );
-  if (config.basemapPmtilesUrl) s.layers.push(...basemapLabelLayers(scheme()));
+  if (config.basemapPmtilesUrl) s.layers.push(...basemapLabelLayers());
   s.sources.marks = { type: "geojson", data: { type: "FeatureCollection", features: [] } };
   s.layers.push({ id: "marks", type: "symbol", source: "marks", minzoom: 15,
     layout: { "icon-image": ["concat", "st-", ["get", "st"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 15, 0.5, 18, 0.9], "icon-allow-overlap": false, "icon-padding": 2, "symbol-sort-key": ["-", 0, ["get", "rank"]] } });
@@ -101,13 +111,14 @@ const map = new maplibregl.Map({
 });
 
 function addIcons() {
-  for (const [name, img] of Object.entries(drawStatusIcons(palette()))) {
+  for (const [name, img] of Object.entries(drawStatusIcons(PALETTE))) {
     if (map.hasImage(name)) map.removeImage(name);
     map.addImage(name, img, { pixelRatio: 2 });
   }
 }
 map.on("style.load", () => { styleReady = true; addIcons(); lastState.clear(); render(); if (safe.on) applySafe(); });
-darkQuery.addEventListener("change", () => { styleReady = false; map.setStyle(style()); });
+// Map status badges are drawn on canvas; redraw once Space Grotesk has loaded so they match the UI type.
+void document.fonts?.load("700 20px 'Space Grotesk'").then(() => { if (styleReady) addIcons(); }).catch(() => {});
 // Feature state survives tile reloads, so only re-apply once per style load (not on every
 // sourcedata event, which fires for each tile while panning and used to redo 22k updates).
 let sidesApplied = false;
@@ -179,8 +190,10 @@ const fullFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angele
 function renderTimeLabel() {
   const t = liveTime();
   const label = tick === 0 ? `Live - ${timeFmt.format(t)} PT` : `+${Math.floor((tick * TICK_MIN) / 60)}h ${(tick * TICK_MIN) % 60}m - ${timeFmt.format(t)} PT`;
-  $("tl-label").textContent = `${label} - solid red with x: sweeping now - dashed amber with clock: within 1 hr`;
-  ($("scrub") as HTMLInputElement).value = String(tick);
+  $("tl-label").innerHTML = `<span class="tl-time">${esc(label)}</span> - solid red with x: sweeping now - dashed yellow with clock: within 1 hr`;
+  const scrub = $("scrub") as HTMLInputElement;
+  scrub.value = String(tick);
+  scrub.style.setProperty("--pct", `${(tick / TICKS) * 100}%`);
 }
 
 function renderPlan(swept: number) {
@@ -206,10 +219,13 @@ function schedulePlay() {
   if (!playing || mode !== "live") return;
   timer = window.setInterval(() => { tick = (tick + 1) % (TICKS + 1); render(); }, 1000 / speed);
 }
+function setPlaying(on: boolean) {
+  playing = on;
+  $("play").dataset.playing = String(on);
+  $("play").setAttribute("aria-label", on ? "Pause timelapse" : "Play timelapse");
+}
 $("play").addEventListener("click", () => {
-  playing = !playing;
-  $("play").textContent = playing ? "Pause" : "Play";
-  $("play").setAttribute("aria-label", playing ? "Pause timelapse" : "Play timelapse");
+  setPlaying(!playing);
   schedulePlay();
 });
 $("speed").addEventListener("click", () => {
@@ -219,7 +235,7 @@ $("speed").addEventListener("click", () => {
 });
 $("scrub").addEventListener("input", (e) => {
   tick = Number((e.target as HTMLInputElement).value);
-  playing = false; $("play").textContent = "Play";
+  setPlaying(false);
   schedulePlay(); render();
 });
 // keep "now" fresh when paused at tick 0
@@ -476,7 +492,7 @@ function renderCar() {
   el.querySelector("#car-safe")?.addEventListener("click", () => toggleSafe());
   el.querySelector("#car-toggle")?.addEventListener("click", () => { carExpanded = !carExpanded; renderCar(); });
   el.hidden = false;
-  carMarker = new maplibregl.Marker({ color: "#ffffff" }).setLngLat([car.lng, car.lat]).addTo(map);
+  carMarker = new maplibregl.Marker({ color: PALETTE.marker }).setLngLat([car.lng, car.lat]).addTo(map);
   el.querySelector("#car-alert")?.addEventListener("click", () => { void armAlert(car); });
   el.querySelector("#car-ics")?.addEventListener("click", () => {
     if (!n) return;

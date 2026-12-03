@@ -4,20 +4,17 @@
  */
 import type { LayerSpecification, SourceSpecification } from "maplibre-gl";
 
-export type Scheme = "dark" | "light";
 export interface BasemapColors {
   bg: string; earth: string; park: string; water: string; building: string; buildingLine: string;
   road: string; roadMajor: string; label: string; labelHalo: string; place: string;
 }
-export const BASEMAP_COLORS: Record<Scheme, BasemapColors> = {
-  dark: {
-    bg: "#0b0b0d", earth: "#111114", park: "#14281b", water: "#10233a", building: "#16161b", buildingLine: "#1f1f26",
-    road: "#1a1a20", roadMajor: "#22222a", label: "#7d7f88", labelHalo: "#0b0b0d", place: "#9a9ca6",
-  },
-  light: {
-    bg: "#eef0f3", earth: "#f2f3f5", park: "#dcebdc", water: "#c9dcec", building: "#e4e6ea", buildingLine: "#d5d8dd",
-    road: "#ffffff", roadMajor: "#fbfbfc", label: "#6b6f78", labelHalo: "#f2f3f5", place: "#4f535c",
-  },
+/**
+ * Curb Watch's warm paper map (--map-land, --map-park, --map-water, --map-building). The app is light-only
+ * (Mike's call, Dec 3, 2026), so there is no dark variant. Keep in sync with src/style.css.
+ */
+export const BASEMAP_COLORS: BasemapColors = {
+  bg: "#eae8de", earth: "#dedbce", park: "#c5d2c3", water: "#b2c5ca", building: "#cecbbf", buildingLine: "#c0bdb2",
+  road: "#f7f5ef", roadMajor: "#f3f0e8", label: "#5f5c53", labelHalo: "#e6e3d8", place: "#4a4740",
 };
 export const BASEMAP_FONT = "Noto Sans Regular";
 export const BASEMAP_FONT_MEDIUM = "Noto Sans Medium";
@@ -39,8 +36,8 @@ export const BASEMAP_BOUNDS: [number, number, number, number] = [-122.65, 37.65,
 const PARK_KINDS = ["park", "garden", "golf_course", "nature_reserve", "playground", "recreation_ground", "cemetery", "grass", "forest", "wood"];
 
 /** Layers drawn below the sweep lines. */
-export function basemapLayers(scheme: Scheme, source = "base"): LayerSpecification[] {
-  const c = BASEMAP_COLORS[scheme];
+export function basemapLayers(source = "base"): LayerSpecification[] {
+  const c = BASEMAP_COLORS;
   return [
     { id: "base-earth", type: "fill", source, "source-layer": "earth", paint: { "fill-color": c.earth } },
     { id: "base-park", type: "fill", source, "source-layer": "landuse", filter: ["in", ["get", "kind"], ["literal", PARK_KINDS]], paint: { "fill-color": c.park } },
@@ -56,8 +53,8 @@ export function basemapLayers(scheme: Scheme, source = "base"): LayerSpecificati
 }
 
 /** Label layers drawn above the sweep lines (small, muted). */
-export function basemapLabelLayers(scheme: Scheme, source = "base"): LayerSpecification[] {
-  const c = BASEMAP_COLORS[scheme];
+export function basemapLabelLayers(source = "base"): LayerSpecification[] {
+  const c = BASEMAP_COLORS;
   return [
     { id: "base-street-names", type: "symbol", source, "source-layer": "roads", minzoom: 14,
       filter: ["all", ["has", "name"], ["in", ["get", "kind"], ["literal", ["highway", "major_road", "minor_road"]]]],
