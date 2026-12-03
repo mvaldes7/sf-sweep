@@ -20,13 +20,13 @@ shipped and what is planned.
 
 ## Develop
 
-Requires Node 22+ and pnpm 10. `pnpm tickets` needs Node >= 22.18, because it runs
-`scripts/build-ticket-times.ts` directly with Node's built-in type stripping (no experimental flag).
+Requires Node 22+ and pnpm 10. `pnpm data` and `pnpm tickets` need Node >= 22.18, because they run
+`scripts/split-data.ts` / `scripts/build-ticket-times.ts` directly with Node's built-in type stripping (no experimental flag).
 The package.json `engines` field is still `>=22` for the rest of the app.
 
 ```
 pnpm install
-pnpm data        # fetch DataSF and build public/data (needed to see streets)
+pnpm data        # fetch DataSF; writes data/full (inputs) and public/data/sweep (chunks the app loads)
 pnpm tickets     # typical citation times -> public/data/sweep-times.json (gitignored)
 pnpm dev
 pnpm lint && pnpm typecheck && pnpm test && pnpm build

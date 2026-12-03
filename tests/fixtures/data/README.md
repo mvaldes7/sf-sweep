@@ -11,5 +11,6 @@ snapshot (`pnpm dev` / `pnpm build` expand it to `public/addresses.json`), so
 these fixtures do not include an address index.
 
 Shapes follow the real files from `pnpm data` and `pnpm tickets`. Copy into
-`public/data/` in CI; do not download a live deployment. Set
+`data/full/` (index, geometry) and `public/data/` (times) in CI, then run `node scripts/split-data.ts` to
+produce the `public/data/sweep/` chunks the app loads; do not download a live deployment. Set
 `VITE_BASEMAP_PMTILES_URL=off` in that job (the app supports it; no tile fixtures).

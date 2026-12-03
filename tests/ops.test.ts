@@ -4,6 +4,7 @@ import type { FeatureCollection } from "geojson";
 import holidaysJson from "../src/data/holidays.json";
 import { PAGES_MAX_FILE_BYTES, makeTempFiles, oversized, readJsonIfExists, writeTempFiles } from "../scripts/check-asset-size.mjs";
 import { crossesMidnight } from "../src/lib/schedule";
+import { splitSweepData } from "../scripts/split-sweep.ts";
 import { type CompactRule, decodeRule, type SweepIndex } from "../src/lib/data";
 
 describe("holiday table expiry", () => {
@@ -25,7 +26,7 @@ describe("Pages 25MB per-file limit", () => {
 });
 
 describe("dataset midnight crossing", () => {
-  const d = readJsonIfExists("public/data/sweep-index.json") as { sides: { r: CompactRule[] }[] } | null;
+  const d = readJsonIfExists("data/full/sweep-index.json") as { sides: { r: CompactRule[] }[] } | null;
   it.skipIf(!d)("no rule in the built dataset crosses midnight (logic handles it anyway)", () => {
     const crossing = d!.sides.flatMap((s) => s.r.map(decodeRule)).filter(crossesMidnight);
     expect(crossing).toEqual([]);
@@ -67,12 +68,14 @@ describe("dist JSON shape check", () => {
   it("fails when JSON is the wrong top-level shape", async () => {
     const { invalidJsonData } = await import("../scripts/check-dist-data.mjs");
     const problems = invalidJsonData(writeDist({
-      "data/sweep-index.json": JSON.stringify({ generated: "x", source: "y" }),
-      "data/sweep-sides.geojson": JSON.stringify({ type: "Feature", features: [] }),
+      "data/sweep/manifest.json": JSON.stringify({ generated: "x", source: "y" }),
+      "data/sweep/search.json": JSON.stringify({ rows: {} }),
+      "data/sweep/rule-counts.json": JSON.stringify({ rules: 1 }),
       "data/sweep-times.json": JSON.stringify({ generated: "x", sides: [] }),
     })).join("\n");
-    expect(problems).toMatch(/sweep-index\.json: missing top-level keys: sides/);
-    expect(problems).toMatch(/sweep-sides\.geojson: expected a GeoJSON FeatureCollection/);
+    expect(problems).toMatch(/manifest\.json: missing top-level keys: grid, cells, files/);
+    expect(problems).toMatch(/search\.json: expected a JSON object with a rows array/);
+    expect(problems).toMatch(/rule-counts\.json: expected a JSON object with a rules array/);
     expect(problems).toMatch(/sweep-times\.json: missing top-level keys: range/);
     const timesArray = invalidJsonData(writeDist({
       "data/sweep-times.json": JSON.stringify({ range: { from: "2024-01-01", to: "2026-01-01" }, sides: [] }),
@@ -80,17 +83,54 @@ describe("dist JSON shape check", () => {
     expect(timesArray).toMatch(/sweep-times\.json: sides must be an object keyed by side id/);
   });
 
-  it("accepts the committed browser fixtures", async () => {
-    const { invalidJsonData, missingData } = await import("../scripts/check-dist-data.mjs");
-    const d = writeDist({
-      "data/sweep-index.json": fixtureFile("sweep-index.json"),
-      "data/sweep-sides.geojson": fixtureFile("sweep-sides.geojson"),
-      "data/sweep-times.json": fixtureFile("sweep-times.json"),
-    });
+  it("accepts chunks built from the committed browser fixtures", async () => {
+    const { invalidJsonData, invalidSweepChunks, missingData, readChunkSides, invalidCorrectedIndex } = await import("../scripts/check-dist-data.mjs");
+    const d = writeDist(fixtureDist());
     expect(invalidJsonData(d)).toEqual([]);
-    expect(missingData(d).some((m) => m.includes("sweep-"))).toBe(false);
+    expect(invalidSweepChunks(d)).toEqual([]);
+    expect(missingData(d).some((m) => m.includes("sweep"))).toBe(false);
+    expect(readChunkSides(d).sides.map((s: { id: number }) => s.id)).toEqual([769, 9504, 19466, 20807]);
+    expect(invalidCorrectedIndex(readChunkSides(d))).toEqual([]);
+  });
+
+  it("flags a missing or malformed chunk, an oversized file, and the legacy whole-city files", async () => {
+    const { invalidSweepChunks, SWEEP_MAX_FILE_BYTES } = await import("../scripts/check-dist-data.mjs");
+    const files = fixtureDist();
+    const cellKeys = Object.keys(JSON.parse(files["data/sweep/manifest.json"]).cells);
+    delete files[`data/sweep/cells/${cellKeys[0]}.json`];
+    files[`data/sweep/cells/${cellKeys[1]}.json`] = JSON.stringify({ sides: {} });
+    files["data/sweep/cells/9-9.json"] = "x".repeat(SWEEP_MAX_FILE_BYTES);
+    files["data/sweep-index.json"] = fixtureFile("sweep-index.json");
+    const problems = invalidSweepChunks(writeDist(files)).join("\n");
+    expect(problems).toMatch(new RegExp(`cells/${cellKeys[0]}\\.json: listed in the manifest but missing`));
+    expect(problems).toMatch(new RegExp(`cells/${cellKeys[1]}\\.json: expected \\{ sides, lines \\} arrays`));
+    expect(problems).toMatch(/9-9\.json: \d+ bytes, over the/);
+    expect(problems).toMatch(/data\/sweep-index\.json: whole-city file must not be served/);
+  });
+
+  it("fails the corrected-flag check when Mike's block lost its flag in the chunks", async () => {
+    const { invalidSweepChunks, readChunkSides, invalidCorrectedIndex } = await import("../scripts/check-dist-data.mjs");
+    const files = fixtureDist();
+    for (const [name, body] of Object.entries(files)) {
+      if (!name.includes("/cells/")) continue;
+      const c = JSON.parse(body);
+      for (const s of c.sides) delete s.corrected;
+      files[name] = JSON.stringify(c);
+    }
+    const d = writeDist(files);
+    expect(invalidSweepChunks(d)).toEqual([]);
+    expect(invalidCorrectedIndex(readChunkSides(d)).join("\n")).toMatch(/side 19466 \(cnn 1642000 R\) is missing the corrected flag/);
   });
 });
+
+/** The committed fixtures, split into the served chunk layout, plus the ticket times file. */
+function fixtureDist(): Record<string, string> {
+  const { files } = splitSweepData(JSON.parse(fixtureFile("sweep-index.json")), JSON.parse(fixtureFile("sweep-sides.geojson")));
+  return {
+    ...Object.fromEntries(Object.entries(files).map(([k, v]) => [`data/sweep/${k}`, v])),
+    "data/sweep-times.json": fixtureFile("sweep-times.json"),
+  };
+}
 
 describe("browser data fixtures", () => {
   it("keeps index, sides, and times ids and rules consistent", () => {

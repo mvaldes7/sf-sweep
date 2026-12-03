@@ -1,4 +1,5 @@
 import maplibregl, { type GeoJSONSource, type StyleSpecification, type LayerSpecification } from "maplibre-gl";
+import type { Feature } from "geojson";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
 import { buildMarks } from "./lib/marks";
@@ -18,7 +19,9 @@ import { parseAddress, loadAddresses, lookupAddresses, selectAddressSide, type A
 import { GLYPHS_URL, basemapLabelLayers, basemapLayers, basemapSource } from "./lib/basemap";
 import { config } from "./config";
 import holidaysJson from "./data/holidays.json";
-import { decodeRule, searchStreets, type SideRecord, type SweepIndex } from "./lib/data";
+import { decodeRule, searchStreets, streetHitsFromRows, type SideRecord, type StreetHit } from "./lib/data";
+import { SweepStore } from "./lib/sweepdata";
+import { boxAround, type RuleCountsFile } from "./lib/chunks";
 import {
   HolidayTable, clockAt, ruleActiveAt, dayLabel, hourLabel, nextSweep, sfParts, statusFromClock, sweptOnDate,
   mergeRuleWeeks, weekOfMonth, weeksLabel, type Holiday, type Rule, type Status,
@@ -36,9 +39,11 @@ const STATUS_NUM: Record<Status, number> = { clear: 0, soon: 1, now: 2 };
 const TICK_MIN = 5;
 const TICKS = 72; // 6 h
 
-let sides: SideRecord[] = [];
-const byId = new Map<number, SideRecord>();
-const rulesById = new Map<number, Rule[]>();
+// Sweep data is lazy: the store holds only the chunks the map has needed so far (see src/lib/sweepdata.ts).
+const store = new SweepStore(config.sweepBase);
+const sides = store.sides;
+const byId = store.byId;
+const rulesById = store.rulesById;
 const lastState = new Map<number, number>();
 let mode: "live" | "plan" = "live";
 let planDay: "today" | "all" | number = "today";
@@ -74,7 +79,7 @@ function style(): StyleSpecification {
   }
   s.sources.sides = config.pmtilesUrl
     ? { type: "vector", url: `pmtiles://${config.pmtilesUrl}`, promoteId: "fid" }
-    : { type: "geojson", data: config.geojsonUrl, promoteId: "fid" };
+    : { type: "geojson", data: { type: "FeatureCollection", features: [] }, promoteId: "fid" };
   const sl = config.pmtilesUrl ? { "source-layer": "sides" } : {};
   const W: [number, number][] = [[12, 1.2], [15, 4], [17, 10], [19, 22]];
   const wz = (k: number, add = 0): maplibregl.ExpressionSpecification =>
@@ -116,26 +121,87 @@ function addIcons() {
     map.addImage(name, img, { pixelRatio: 2 });
   }
 }
-map.on("style.load", () => { styleReady = true; addIcons(); lastState.clear(); render(); if (safe.on) applySafe(); });
+map.on("style.load", () => { styleReady = true; addIcons(); lastState.clear(); flushGeo(); render(); if (safe.on) applySafe(); });
 // Map status badges are drawn on canvas; redraw once Space Grotesk has loaded so they match the UI type.
 void document.fonts?.load("700 20px 'Space Grotesk'").then(() => { if (styleReady) addIcons(); }).catch(() => {});
-// Feature state survives tile reloads, so only re-apply once per style load (not on every
-// sourcedata event, which fires for each tile while panning and used to redo 22k updates).
-let sidesApplied = false;
-map.on("style.load", () => { sidesApplied = false; });
+// Feature state survives tile reloads, but a side that arrives in a new chunk is not in the source's tiles yet
+// when render() first sets its state. Once the source reports loaded after a setData, set those sides again.
 map.on("sourcedata", (e) => {
-  if (sidesApplied || e.sourceId !== "sides" || !e.isSourceLoaded) return;
-  sidesApplied = true; lastState.clear(); render();
+  if (e.sourceId !== "sides" || !e.isSourceLoaded || !pendingApply.size) return;
+  for (const id of pendingApply) lastState.delete(id);
+  pendingApply.clear();
+  render();
 });
 
 // ---------- data ----------
-async function loadIndex() {
-  const res = await fetch(config.indexUrl);
-  if (!res.ok) throw new Error(`index ${res.status}`);
-  const idx = (await res.json()) as SweepIndex;
-  sides = idx.sides;
-  for (const s of sides) { byId.set(s.id, s); rulesById.set(s.id, s.r.map(decodeRule)); }
+const pendingApply = new Set<number>();
+const geoFeatures: Feature[] = [];
+let geoDirty = false;
+let geoTimer = 0;
+function flushGeo() {
+  if (!geoDirty || !styleReady || config.pmtilesUrl) return;
+  const src = map.getSource("sides") as GeoJSONSource | undefined;
+  if (!src) return;
+  geoDirty = false;
+  src.setData({ type: "FeatureCollection", features: geoFeatures });
 }
+store.onIngest = ({ sides: added, lines }) => {
+  for (const [id, coordinates] of lines) geoFeatures.push({ type: "Feature", id, properties: { fid: id }, geometry: { type: "LineString", coordinates } });
+  if (lines.length) geoDirty = true;
+  for (const s of added) pendingApply.add(s.id);
+  marksDirty = true;
+  // Several chunks usually land together: one setData + one render for the batch.
+  window.clearTimeout(geoTimer);
+  geoTimer = window.setTimeout(() => { flushGeo(); render(); }, 30);
+};
+
+// Loading and error state for chunk fetches (the pill under the legend; Retry is a 44px button).
+const chunkStatus = $("chunk-status");
+const chunkMsg = $("chunk-msg");
+const chunkRetry = $("chunk-retry");
+let chunkInflight = 0;
+let chunkFailed = false;
+let chunkShowTimer = 0;
+function paintChunkStatus() {
+  const loading = chunkInflight > 0 && !chunkFailed;
+  chunkStatus.hidden = !(chunkFailed || (loading && chunkStatus.dataset.visible === "1"));
+  chunkMsg.textContent = chunkFailed ? "Some blocks did not load." : "Loading blocks...";
+  chunkRetry.hidden = !chunkFailed;
+}
+/** Wrap a chunk fetch: shows the loading pill if it takes over 300 ms and the error pill if it fails. Never throws. */
+async function tracked(p: Promise<void>): Promise<boolean> {
+  chunkInflight++;
+  if (chunkInflight === 1) { chunkShowTimer = window.setTimeout(() => { chunkStatus.dataset.visible = "1"; paintChunkStatus(); }, 300); }
+  try { await p; chunkFailed = false; return true; }
+  catch { chunkFailed = true; return false; }
+  finally {
+    chunkInflight--;
+    if (chunkInflight === 0) { window.clearTimeout(chunkShowTimer); chunkStatus.dataset.visible = "0"; }
+    paintChunkStatus();
+  }
+}
+/** Make sure the chunks around a point are loaded before reading sides there. */
+function needArea(lon: number, lat: number, padLat: number): Promise<boolean> {
+  return tracked(store.ensureAround(lon, lat, padLat));
+}
+function viewBox(): [number, number, number, number] {
+  const b = map.getBounds();
+  const w = b.getWest(), e = b.getEast(), so = b.getSouth(), n = b.getNorth();
+  const px = (e - w) * 0.25, py = (n - so) * 0.25;
+  return [w - px, so - py, e + px, n + py];
+}
+/** Load the chunks for the visible map (plus a margin). Cheap when everything is already there. */
+// Off until boot decides where the user is looking: the first resize/layout fires a moveend on the default city
+// view, and loading that view would fetch nearly every chunk for someone who is about to be flown to their block.
+let viewReady = false;
+function loadView() {
+  if (!store.manifest || !viewReady) return;
+  const box = viewBox();
+  if (!store.pendingFor(...box).length) return;
+  void tracked(store.ensureBox(...box));
+}
+map.on("moveend", loadView);
+chunkRetry.addEventListener("click", () => { chunkFailed = false; paintChunkStatus(); loadView(); renderCar(); });
 
 // ---------- time ----------
 function liveTime(): number {
@@ -156,7 +222,6 @@ let marksDirty = true;
 function render() {
   if (!sides.length || !styleReady) return;
   const sl = config.pmtilesUrl ? "sides" : undefined;
-  let swept = 0;
   let changed = marksDirty;
   if (mode === "live") {
     const clock = clockAt(liveTime());
@@ -171,7 +236,6 @@ function render() {
     for (const s of sides) {
       const rules = rulesById.get(s.id)!;
       const on = parts ? sweptOnDate(rules, parts, hol) : rules.length > 0;
-      if (on) swept++;
       const n = on ? 2 : 0;
       if (lastState.get(s.id) !== n) { map.setFeatureState({ source: "sides", sourceLayer: sl, id: s.id }, { s: n }); lastState.set(s.id, n); changed = true; }
     }
@@ -180,7 +244,25 @@ function render() {
   const marks = map.getSource("marks") as GeoJSONSource | undefined;
   if (changed && marks) { marks.setData(buildMarks(sides, lastState)); marksDirty = false; }
   renderTimeLabel();
-  if (mode === "plan") renderPlan(swept);
+  if (mode === "plan") renderPlan(citySwept());
+}
+
+// Plan counts are citywide, from the small rule-counts file (distinct rule sets with side counts), so they
+// stay exact while only the chunks near the map are loaded. null until that file arrives.
+let ruleCounts: [Rule[], number][] | null = null;
+let ruleCountsP: Promise<RuleCountsFile> | null = null;
+function citySwept(): number | null {
+  if (!ruleCounts) {
+    ruleCountsP ??= store.loadRuleCounts();
+    void ruleCountsP.then((f) => { ruleCounts = f.rules.map(([r, n]) => [r.map(decodeRule), n] as [Rule[], number]); render(); })
+      .catch(() => { ruleCountsP = null; });
+    return null;
+  }
+  const t = planDate();
+  const parts = t === null ? null : sfParts(t);
+  let n = 0;
+  for (const [rules, count] of ruleCounts) if (parts ? sweptOnDate(rules, parts, hol) : rules.length > 0) n += count;
+  return n;
 }
 
 const timeFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -196,11 +278,12 @@ function renderTimeLabel() {
   scrub.style.setProperty("--pct", `${(tick / TICKS) * 100}%`);
 }
 
-function renderPlan(swept: number) {
+function renderPlan(swept: number | null) {
+  const count = swept === null ? "..." : String(swept);
   const el = $("plan");
   const t = planDate();
   if (t === null) {
-    el.innerHTML = `<div class="eyebrow">PLAN - ALL DAYS</div><div class="big">Every scheduled side</div><div class="muted"><b class="red">${swept}</b> sides have a sweeping schedule. Tap a street for its weekly sign.</div>`;
+    el.innerHTML = `<div class="eyebrow">PLAN - ALL DAYS</div><div class="big">Every scheduled side</div><div class="muted"><b class="red">${count}</b> sides have a sweeping schedule. Tap a street for its weekly sign.</div>`;
     return;
   }
   const p = sfParts(t);
@@ -209,7 +292,7 @@ function renderPlan(swept: number) {
     <div class="big">${dateFmt.format(t)}</div>
     <div class="muted">Week ${weekOfMonth(p.d)} of month - ${h ? `holiday: ${esc(h.name)} (daytime not enforced)` : "not a holiday"}</div>
     <div class="row"><span class="lg now"><i class="sw"></i>Swept this day - solid with x</span><span class="lg clear"><i class="sw"></i>No sweeping</span></div>
-    <div class="muted"><b class="red">${swept}</b> sides swept this day. Tap a street for its time window; switch to Live for the timelapse.</div>`;
+    <div class="muted"><b class="red">${count}</b> sides swept this day. Tap a street for its time window; switch to Live for the timelapse.</div>`;
 }
 
 // ---------- timelapse ----------
@@ -392,12 +475,33 @@ function applySafe() {
   for (const id of safe.ids) map.setFeatureState({ source: "sides", sourceLayer: sl, id }, { safe: safe.on ? 1 : 0 });
   map.setLayoutProperty("marks", "visibility", safe.on ? "none" : "visible");
 }
-function runSafe() {
+let safeRun = 0;
+const SAFE_PAD_LAT = 0.008; // 0.5 mi is about 0.0072 deg of latitude
+async function runSafe() {
+  const run = ++safeRun;
   const sl = config.pmtilesUrl ? "sides" : undefined;
   for (const id of safe.ids) map.setFeatureState({ source: "sides", sourceLayer: sl, id }, { safe: 0 });
   const car = loadCar();
   safe.fromCar = !!car;
   safe.center = car ? [car.lng, car.lat] : [map.getCenter().lng, map.getCenter().lat];
+  // Only the chunks around the search center are needed; load them before scanning for quiet blocks.
+  const near = store.pendingFor(...boxAround(safe.center[0], safe.center[1], SAFE_PAD_LAT));
+  if (near.length) {
+    $("safe").innerHTML = `<button class="close" id="safe-close" aria-label="Close safe spots">Done</button>
+      <div class="eyebrow">SAFE SPOTS NEARBY</div><div class="safe-sum">Loading nearby blocks...</div>`;
+    $("safe").hidden = false;
+    $("safe-close").addEventListener("click", () => toggleSafe(false));
+    const ok = await needArea(safe.center[0], safe.center[1], SAFE_PAD_LAT);
+    if (run !== safeRun || !safe.on) return;
+    if (!ok) {
+      $("safe").innerHTML = `<button class="close" id="safe-close" aria-label="Close safe spots">Done</button>
+        <div class="eyebrow">SAFE SPOTS NEARBY</div><div class="safe-sum">Could not load the blocks near ${safe.fromCar ? "your car" : "the map center"}.</div>
+        <div class="row"><button class="pill" id="safe-retry" type="button">Try again</button></div>`;
+      $("safe-close").addEventListener("click", () => toggleSafe(false));
+      $("safe-retry").addEventListener("click", () => { void runSafe(); });
+      return;
+    }
+  }
   const r = findSafeSides(sides, rulesById, safe.center, Date.now(), safe.hours, hol);
   safe.ids = new Set(r.safe);
   applySafe();
@@ -408,8 +512,8 @@ function runSafe() {
       <button id="safe-24" aria-pressed="${safe.hours === 24}">24h</button><button id="safe-48" aria-pressed="${safe.hours === 48}">48h</button></div>
       <span class="muted">Tap a highlighted block for its side and next sweep.</span></div>`;
   $("safe").hidden = false;
-  $("safe-24").addEventListener("click", () => { safe.hours = 24; runSafe(); });
-  $("safe-48").addEventListener("click", () => { safe.hours = 48; runSafe(); });
+  $("safe-24").addEventListener("click", () => { safe.hours = 24; void runSafe(); });
+  $("safe-48").addEventListener("click", () => { safe.hours = 48; void runSafe(); });
   $("safe-close").addEventListener("click", () => toggleSafe(false));
   if (map.getZoom() < 14.5) map.easeTo({ center: safe.center, zoom: 15 });
 }
@@ -417,8 +521,8 @@ function toggleSafe(force?: boolean) {
   safe.on = force ?? !safe.on;
   document.body.classList.toggle("safe-on", safe.on);
   $("safe-btn").setAttribute("aria-pressed", String(safe.on));
-  if (safe.on) runSafe();
-  else { applySafe(); safe.ids.clear(); $("safe").hidden = true; }
+  if (safe.on) void runSafe();
+  else { safeRun++; applySafe(); safe.ids.clear(); $("safe").hidden = true; }
   renderCar();
 }
 $("safe-btn").addEventListener("click", () => toggleSafe());
@@ -452,12 +556,24 @@ async function armAlert(car: Car) {
   renderCar();
 }
 
+let carLoading = false;
+function ensureCarLoaded(car: Car) {
+  if (carLoading) return;
+  carLoading = true;
+  void needArea(car.lng, car.lat, 0.002).then((ok) => { carLoading = false; if (ok) renderCar(); });
+}
 let carExpanded = false;
 function renderCar() {
   const car = loadCar();
   const el = $("car");
   carMarker?.remove(); carMarker = null;
-  if (!car || !byId.has(car.id)) { el.hidden = true; return; }
+  if (!car) { el.hidden = true; return; }
+  if (!byId.has(car.id)) {
+    // The parked block's chunk has not loaded (first paint, or a failed fetch): fetch it, then draw the card.
+    el.hidden = true;
+    ensureCarLoaded(car);
+    return;
+  }
   const s = byId.get(car.id)!;
   const rules = rulesById.get(car.id)!;
   const now = Date.now();
@@ -505,9 +621,11 @@ function renderCar() {
 
 // ---------- search + locate ----------
 const q = $("q") as HTMLInputElement;
-q.disabled = true; // don't offer block selection until the sweep index has loaded
+q.disabled = true; // don't offer block selection until the sweep manifest has loaded
 const results = $("results");
 let addressHits: AddressHit[] = [];
+let streets: StreetHit[] | null = null;
+let selection = 0;
 let searchVersion = 0;
 let activeResult = -1;
 function displayResults(html: string) {
@@ -535,32 +653,47 @@ async function updateSearch() {
       if (version === searchVersion) $("search-status").textContent = "Addresses unavailable. Try the street name without a house number.";
     }
   } else {
-    const hits = searchStreets(sides, query);
-    displayResults(hits.map((h, i) => `<li id="search-${i}" role="option" aria-selected="false" data-id="${h.id}"><b>${esc(h.street)}</b> <span class="muted">${esc(h.limits)}</span></li>`).join(""));
+    if (query.trim().length < 2) { displayResults(""); $("search-status").textContent = ""; return; }
+    // The street list (one row per block) loads on the first street search, not at startup.
+    if (!streets) $("search-status").textContent = "Loading streets...";
+    try { streets ??= streetHitsFromRows(await store.loadSearch()); }
+    catch { if (version === searchVersion) { displayResults(""); $("search-status").textContent = "Street search unavailable. Check your connection and try again."; } return; }
+    if (version !== searchVersion) return;
     $("search-status").textContent = "";
+    const hits = searchStreets(streets, query);
+    displayResults(hits.map((h, i) => `<li id="search-${i}" role="option" aria-selected="false" data-id="${h.id}"><b>${esc(h.street)}</b> <span class="muted">${esc(h.limits)}</span></li>`).join(""));
   }
 }
 function chooseResult(li: HTMLElement) {
   ++searchVersion; // discard a pending async search after selection
+  const pick = ++selection; // a later pick (or tap) wins over a chunk fetch still in flight
   if (li.dataset.address !== undefined) {
     const hit = addressHits[Number(li.dataset.address)];
     if (!hit) return;
     q.value = hit.label;
     map.flyTo({ center: hit.point, zoom: 17 });
-    const side = selectAddressSide(sides, hit);
-    if (side) {
-      showDetail(side.id);
-      showToast("Estimated address side selected. Check both sides and the posted sign.");
-    } else {
-      $("detail").hidden = true;
-      showToast("Address found; no matching sweeping segment. Check the posted sign.");
-    }
+    void needArea(hit.point[0], hit.point[1], 0.002).then((ok) => {
+      if (pick !== selection) return;
+      if (!ok) { showToast("Could not load that block. Check your connection and try again."); return; }
+      const side = selectAddressSide(sides, hit);
+      if (side) {
+        showDetail(side.id);
+        showToast("Estimated address side selected. Check both sides and the posted sign.");
+      } else {
+        $("detail").hidden = true;
+        showToast("Address found; no matching sweeping segment. Check the posted sign.");
+      }
+    });
   } else {
-    const s = byId.get(Number(li.dataset.id));
-    if (!s) return;
-    q.value = `${s.street}, ${s.limits}`;
-    map.flyTo({ center: s.mid, zoom: 17 });
-    showDetail(s.id);
+    const row = streets?.find((x) => x.id === Number(li.dataset.id));
+    if (!row) return;
+    q.value = `${row.street}, ${row.limits}`;
+    map.flyTo({ center: row.mid, zoom: 17 });
+    void needArea(row.mid[0], row.mid[1], 0.002).then((ok) => {
+      if (pick !== selection) return;
+      if (!ok || !byId.has(row.id)) { showToast("Could not load that block. Check your connection and try again."); return; }
+      showDetail(row.id);
+    });
   }
   displayResults(""); $("search-status").textContent = ""; q.blur();
 }
@@ -589,8 +722,13 @@ q.addEventListener("focus", () => { requestAnimationFrame(() => map.resize()); }
 function locate(silent = false) {
   if (!("geolocation" in navigator)) return;
   navigator.geolocation.getCurrentPosition(
-    (p) => map.flyTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 16.5 }),
-    () => { if (!silent) showToast("Location unavailable. Showing the city view."); },
+    (p) => {
+      const to: [number, number] = [p.coords.longitude, p.coords.latitude];
+      viewReady = true;
+      void needArea(to[0], to[1], 0.004); // start fetching the destination while the camera flies
+      map.flyTo({ center: to, zoom: 16.5 });
+    },
+    () => { if (!silent) showToast("Location unavailable. Showing the city view."); viewReady = true; loadView(); },
     { enableHighAccuracy: true, timeout: 10000 },
   );
 }
@@ -613,6 +751,21 @@ setMode("live");
 trackHeight($("car"), document.documentElement, "--car-h", window.ResizeObserver);
 trackHeight($("attrib"), document.documentElement, "--attrib-h", window.ResizeObserver);
 bindMapViewport(map, map.getContainer(), { RO: window.ResizeObserver });
-loadIndex().then(() => { q.disabled = false; render(); renderCar(); const car = loadCar(); if (car) map.jumpTo({ center: [car.lng, car.lat], zoom: 16.5 }); else locate(true); })
-  .catch((e) => { q.disabled = false; $("tl-label").textContent = `Could not load sweep data (${(e as Error).message}). Run the data pipeline, see docs/DATA.md.`; });
+function boot() {
+  store.init().then(() => {
+    q.disabled = false;
+    const car = loadCar();
+    if (car) { map.jumpTo({ center: [car.lng, car.lat], zoom: 16.5 }); viewReady = true; loadView(); }
+    else {
+      // Fetch the citywide view only if no location arrives quickly; a located user needs just their own area.
+      locate(true);
+      window.setTimeout(() => { if (!viewReady) { viewReady = true; loadView(); } }, 1500);
+    }
+    render(); renderCar();
+  }).catch((e) => {
+    q.disabled = false;
+    $("tl-label").textContent = `Could not load sweep data (${(e as Error).message}). Check your connection and reload. Developers: run the data pipeline, see docs/DATA.md.`;
+  });
+}
+boot();
 if ("serviceWorker" in navigator && import.meta.env.PROD) void navigator.serviceWorker.register("/sw.js");

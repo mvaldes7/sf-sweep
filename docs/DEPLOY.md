@@ -73,11 +73,13 @@ The reports Worker and the reporting UI each need Mike's explicit OK before a re
 
 ## Build guard
 
-`pnpm build` fails with "Missing generated data" unless `dist/data/` has `sweep-index.json`, `sweep-sides.geojson`,
-`sweep-times.json`, and the basemap tiles (`data/basemap/meta.json`, `0/0/0.mvt`, and z15 tiles). The three JSON
-files are also parsed: an HTML 404 (or other non-JSON body) saved under those names fails the build, as does JSON
-that is missing required top-level keys (`generated`/`source`/`sides` on the index; a GeoJSON `FeatureCollection`
-with a `features` array; `range` and `sides` on ticket times). Run `pnpm data`, `pnpm tickets`, and `pnpm basemap`
+`pnpm build` fails with "Missing generated data" unless `dist/data/` has `sweep/manifest.json`, `sweep/search.json`,
+`sweep/rule-counts.json`, `sweep-times.json`, and the basemap tiles (`data/basemap/meta.json`, `0/0/0.mvt`, and z15
+tiles). The JSON files are also parsed: an HTML 404 (or other non-JSON body) saved under those names fails the build,
+as does JSON that is missing required top-level keys (the manifest, `rows` on search, `rules` on rule counts, `range`
+and `sides` on ticket times). Every cell listed in the manifest must exist and parse, no served sweep file may be 3 MB or
+larger, and the old whole-city `sweep-index.json` / `sweep-sides.geojson` must not be in `dist` (they are build inputs in
+`data/full/`). Run `pnpm data`, `pnpm tickets`, and `pnpm basemap`
 first. `ALLOW_MISSING_DATA=1` still skips the whole check, including ticket times; CI sets it because it has no
 generated data. Never set it for a deploy.
 If `sweep-times.json` is the only missing file and you do not need to rebuild citation stats, fetch it from a

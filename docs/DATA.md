@@ -4,7 +4,7 @@ Source: DataSF Street Sweeping Schedule, dataset `yhqp-riqs` (https://data.sf.go
 `https://data.sf.gov/resource/yhqp-riqs.json`. About 37,900 rows; rows are updated "as needed".
 
 ```
-pnpm data                 # full city -> public/data/
+pnpm data                 # full city -> data/full/ (build inputs) + public/data/sweep/ (served chunks)
 node scripts/build-data.mjs --limit 2000   # quick partial run
 ```
 
@@ -15,9 +15,21 @@ What it does:
    offset about 4 m: `L` to the left of the digitized direction, `R` to the right (`scripts/offset.mjs`).
 3. Applies `src/data/corrections.json` (posted-sign overrides for specific cnn + side). Matching sides get the
    corrected rules and a `corrected` record (source, date reported, optional note).
-4. Writes `sweep-index.json` (compact rules + labels + label point per side, used for status, sign cards and the
-   offline street search) and `sweep-sides.geojson` (offset lines, feature id = `fid`).
-5. If `tippecanoe` is installed (or `TIPPECANOE=/path/to/tippecanoe`), writes `sweep.pmtiles` with layer `sides`.
+4. Writes the full build inputs to `data/full/` (gitignored, never served): `sweep-index.json` (compact rules +
+   labels + label point per side) and `sweep-sides.geojson` (offset lines, feature id = `fid`). `pnpm tickets`
+   reads these too.
+5. Splits them with `scripts/split-data.ts` into `public/data/sweep/`, which is what the app loads:
+   - `manifest.json`: grid definition (0.02 x 0.015 degree cells) and the cells that exist.
+   - `cells/{col}-{row}.json`: `{ sides, lines }` for every block whose geometry touches the cell. Both sides of a
+     block are always in the same cells; a block that crosses a cell edge is in each cell it touches (the app
+     de-duplicates by side id). Real data: 55 cells, median 104 KB, largest 286 KB. The build fails if a cell is
+     over 600 KB, and `check-dist-data.mjs` fails on any served sweep file of 3 MB or more.
+   - `search.json`: one row per block (CNN), loaded on the first street search.
+   - `rule-counts.json`: distinct rule sets with side counts, so the Plan "N sides swept" is citywide without loading
+     every cell.
+   Run it alone with `node scripts/split-data.ts [--in data/full] [--out public/data/sweep]` (the browser CI job
+   does this for the committed fixtures).
+6. If `tippecanoe` is installed (or `TIPPECANOE=/path/to/tippecanoe`), writes `sweep.pmtiles` with layer `sides`.
 
 Last full run while building v1 (2026-11-02): 37,878 rows, 22,556 sides, 22 rows skipped (null geometry).
 
@@ -65,7 +77,7 @@ wrong window if you reuse an older `sweep-times.json`. A `sweep-times.json` copi
 deployment will not line up for corrected sides.
 
 `scripts/check-dist-data.mjs` validates the file even when `ALLOW_MISSING_DATA=1`. On a full data build it
-also checks that each correction appears on the matching side in `sweep-index.json` with a `corrected` flag.
+also checks that each correction appears on the matching side in the built chunks with a `corrected` flag.
 
 ## Holidays
 

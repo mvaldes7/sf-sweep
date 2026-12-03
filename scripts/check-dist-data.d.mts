@@ -4,3 +4,7 @@ export function missingData(dist?: string): string[];
 export function invalidJsonData(dist?: string): string[];
 export function invalidCorrectionsFile(path?: string): string[];
 export function invalidCorrectedIndex(index: unknown, corrections?: unknown): string[];
+export const LEGACY_FULL_FILES: string[];
+export const SWEEP_MAX_FILE_BYTES: number;
+export function invalidSweepChunks(dist?: string): string[];
+export function readChunkSides(dist?: string): { sides: { id: number }[] };

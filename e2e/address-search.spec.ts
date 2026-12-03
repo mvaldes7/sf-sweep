@@ -22,6 +22,11 @@ test('house-number lookup, unit normalization, side selection and street search'
     await input.press('Enter');
     await expect(page.locator('#detail h2')).toHaveText(title);
     await expect(page.locator('#detail .picked .side-h')).toContainText(side);
+    if (query.startsWith('534')) {
+      // Mike's posted-sign correction for the west side of this block (CNN 1642000): Friday 7:00 to 7:30 AM.
+      await expect(page.locator('#detail .side', { hasText: 'WEST' })).toContainText('7 AM TO 7:30 AM');
+      await expect(page.locator('#detail .side', { hasText: 'WEST' })).toContainText('Corrected from posted sign');
+    }
     await expect(page.locator('#results')).toBeHidden();
     // Allow the camera animation and tile rendering to settle for evidence, not assertions.
     await page.waitForTimeout(3000);
