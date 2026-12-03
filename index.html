@@ -3,9 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="color-scheme" content="dark light" />
-  <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)" />
-  <meta name="theme-color" content="#f4f4f6" media="(prefers-color-scheme: light)" />
+  <meta name="color-scheme" content="light" />
+  <meta name="theme-color" content="#eae8de" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="SF Sweep" />
   <link rel="manifest" href="/manifest.webmanifest" />
@@ -43,9 +42,15 @@
 
   <section id="timelapse" class="timelapse panel">
     <div class="tl-row">
-      <button id="play" class="pill" aria-label="Play timelapse">Play</button>
-      <input id="scrub" type="range" min="0" max="72" value="0" step="1" aria-label="Time offset" />
-      <button id="speed" class="pill" aria-label="Playback speed">1x</button>
+      <button id="play" class="play-btn" type="button" aria-label="Play timelapse" data-playing="false">
+        <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
+        <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+      </button>
+      <div class="tl-track">
+        <input id="scrub" type="range" min="0" max="72" value="0" step="1" aria-label="Time offset" />
+        <div class="tl-axis" aria-hidden="true"><span>Now</span><span>+2h</span><span>+4h</span><span>+6h</span></div>
+      </div>
+      <button id="speed" class="pill speed-btn" type="button" aria-label="Playback speed">1x</button>
     </div>
     <div id="tl-label" class="tl-label"></div>
   </section>

@@ -23,13 +23,13 @@ describe("legend wording", () => {
   });
 });
 
-describe("dark basemap contrast", () => {
+describe("light basemap contrast", () => {
   const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114) / 255; };
-  it("park and water stand out from land but stay muted", () => {
-    const c = BASEMAP_COLORS.dark;
-    expect(lum(c.park) - lum(c.earth)).toBeGreaterThan(0.05);
-    expect(lum(c.water) - lum(c.earth)).toBeGreaterThan(0.05);
-    expect(lum(c.park)).toBeLessThan(0.15);
+  it("park and water read against land but stay muted", () => {
+    const c = BASEMAP_COLORS;
+    expect(lum(c.earth) - lum(c.park)).toBeGreaterThan(0.02);
+    expect(lum(c.earth) - lum(c.water)).toBeGreaterThan(0.05);
+    expect(lum(c.park)).toBeGreaterThan(0.7);
   });
 });
 

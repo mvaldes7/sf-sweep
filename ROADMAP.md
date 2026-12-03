@@ -7,8 +7,9 @@ Worker; there is no user account.
 Sources for this file: merged PRs, GitHub issues, `docs/`, and recorded product decisions. Items whose status
 could not be confirmed are marked **(status unclear)**.
 
-Planned work lives in GitHub issues (and in the backlog below). As of Nov 27, 2026 the open issue is
-[#10](https://github.com/mvaldes7/sf-sweep/issues/10), implemented in [#14](https://github.com/mvaldes7/sf-sweep/pull/14).
+Planned work lives in GitHub issues (and in the backlog below). Issue
+[#10](https://github.com/mvaldes7/sf-sweep/issues/10) was implemented in [#14](https://github.com/mvaldes7/sf-sweep/pull/14),
+merged Nov 27, 2026 behind a default-off flag.
 
 ## Shipped
 
@@ -62,17 +63,41 @@ a git merge.
   so the My car card and the rendered sign can show EVERY WEEK
   ([#13](https://github.com/mvaldes7/sf-sweep/pull/13)).
 
-## In progress
+### Photo reports behind a flag (Nov 27, 2026)
 
 - Photo reports of new or changed street-cleaning signs
   ([#10](https://github.com/mvaldes7/sf-sweep/issues/10),
-  [#14](https://github.com/mvaldes7/sf-sweep/pull/14)). Implemented and waiting on review and merge. A
-  "Report a sign" action (photo, device location, optional days and times) stays hidden unless
-  `VITE_PHOTO_REPORTS=1` and `VITE_REPORTS_API_BASE` are set at build time; off by default. The reports
-  Worker stores photos in KV and metadata in D1, rate-limits submits, and on confirm returns a proposed
-  `corrections.json` entry. The map does not change until that entry is applied. Turnstile is optional
-  and off in v1. The live Worker is still the 503 stub. Merging this PR, deploying the real Worker,
-  flipping the flag, and a frontend Pages deploy each need Mike's separate OK.
+  [#14](https://github.com/mvaldes7/sf-sweep/pull/14), merged as `d4acaf5`). Shipped in code, off by default.
+  A "Report a sign" action (photo, device location, optional days and times) stays hidden unless
+  `VITE_PHOTO_REPORTS=1` and `VITE_REPORTS_API_BASE` are set at build time. The reports Worker stores photos
+  in KV and metadata in D1, rate-limits submits, and on confirm returns a proposed `corrections.json` entry.
+  The map does not change until that entry is applied. Turnstile is optional and off in v1. The live Worker
+  is still the 503 stub. Deploying the real Worker, flipping the flag, and a frontend Pages deploy each need
+  Mike's separate OK.
+
+## In progress
+
+- **Curb Watch restyle (Dec 3, 2026, in review).** Mike: "implement that same color scheme and styling into
+  sf-sweep". Restyles the app to match [Curb Watch](https://sf-curb-watch.lovable.app/): warm parchment
+  surfaces, frosted glass panels (18px blur, 20px corners), teal accent `#005e5a` for selected tabs, chips,
+  Play, Park here and focus rings, Space Grotesk for UI text and JetBrains Mono for times and counts (both
+  OFL, self-hosted through `@fontsource`, no Google Fonts CDN), and Curb Watch's status paint (`#35c26d`,
+  `#fbd530`, `#fd2a37`) on map lines and legend swatches only. Protomaps basemap retinted to Curb Watch's
+  map tokens. The 2D map, the 6-hour play-to-start slider (restyled, not rebuilt), dashed "within 1 hr"
+  lines, the SFMTA sign facsimile and Noto Sans map labels are unchanged. Not deployed; a Pages deploy needs
+  Mike's OK.
+  - **Light-only, by Mike's call (Dec 3, 2026: "go light-on").** The system dark theme, its tokens and the
+    dark basemap variant were removed. `color-scheme` and `theme-color` are light only.
+  - Fixed in this PR: light-theme status text contrast. Words now use darker `--clear-text`, `--soon-text`,
+    `--now-text` and `--safe-text` tokens (at least 4.5:1 on the paper and glass surfaces). The legend uses
+    dark labels next to color swatches instead of colored words.
+  - Fixed in this PR: the light `--soon` color drifted between CSS (`#a87400`) and the map (`#c98a00`). CSS
+    tokens and `PALETTE` in `src/main.ts` now share one set of values.
+  - Fixed in this PR: map status badges (OK / 1 HR / NOW) drew their label in the status color, which fails
+    contrast on the paper map; labels are now dark text with a status-colored ring.
+  - Fixed in this PR: tabs, chips, pills, the close button and the locate button now have 44px hit areas.
+  - Finding: pale yellow `#fbd530` on the paper basemap is about 1.03:1, so the dashed "within 1 hr" line
+    sits on a darker olive casing and a stronger light glow to stay readable when zoomed out.
 
 ## Planned / backlog
 
@@ -84,12 +109,18 @@ GitHub issues hold the backlog.
   Worker deletes older rows in batches of 100 (one D1 statement, no KV deletes; photos already expire at 30 days
   or are removed on reject). Cleanup runs in the background after the review list is built, and can be put on a
   cron when the real Worker is deployed.
-- Light-theme contrast for `--soon` and `--clear` in `src/style.css`. On the light `--bg` (`#eef0f3`), `--soon`
-  (`#a87400`) is about 3.5:1 and `--clear` (`#3f9d68`) is about 3.0:1, short of WCAG AA 4.5:1 for normal text.
+- ~~Light-theme contrast for `--soon` and `--clear` in `src/style.css`~~. Addressed by the Curb Watch restyle
+  (separate status text tokens; see In progress).
+- Optional Curb Watch follow-ups, only if Mike asks: a 24-hour citywide histogram on the slider, the
+  2-hour green-to-yellow-to-red color ramp, and a 35° map tilt. Each is a product change, not a style token.
 - An optional ruleset on `main` (required checks, no direct pushes). The repo currently has no rulesets and
   `main` is not branch-protected.
 
 ## Decided against
+
+- A dark theme. The app is light-only in the Curb Watch parchment look (Mike, Dec 3, 2026: "go light-on").
+- Switching the basemap to OpenFreeMap / Positron for the Curb Watch look; the Protomaps extract is retinted
+  instead (Dec 3, 2026).
 
 - Cloudflare R2 for static data, including the basemap; Pages serves those files (Nov 4, 2026). A single
   `.pmtiles` basemap is not used on Pages because range requests do not get a 206 (tested Nov 4, 2026).

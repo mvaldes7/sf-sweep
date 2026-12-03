@@ -5,17 +5,20 @@ const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); return ((n 
 
 describe("basemap style builder", () => {
   it("covers parks, water, buildings, street names and neighborhoods from Protomaps layers", () => {
-    for (const s of ["dark", "light"] as const) {
-      const all = [...basemapLayers(s), ...basemapLabelLayers(s)];
+    {
+      const all = [...basemapLayers(), ...basemapLabelLayers()];
       const srcLayers = new Set(all.map((l) => (l as { "source-layer"?: string })["source-layer"]));
       for (const sl of ["water", "landuse", "buildings", "roads", "places"]) expect(srcLayers.has(sl)).toBe(true);
       expect(new Set(all.map((l) => l.id)).size).toBe(all.length);
       expect(all.every((l) => (l as { source?: string }).source === "base")).toBe(true);
     }
   });
-  it("dark variant is muted (low luminance) and light variant is light", () => {
-    for (const v of Object.values(BASEMAP_COLORS.dark).filter((x) => x !== BASEMAP_COLORS.dark.label && x !== BASEMAP_COLORS.dark.place)) expect(lum(v)).toBeLessThan(0.15);
-    expect(lum(BASEMAP_COLORS.light.bg)).toBeGreaterThan(0.85);
+  it("is a light-only warm paper basemap (Curb Watch map tokens)", () => {
+    expect(BASEMAP_COLORS).not.toHaveProperty("dark");
+    expect(lum(BASEMAP_COLORS.bg)).toBeGreaterThan(0.85);
+    expect(BASEMAP_COLORS).toMatchObject({ bg: "#eae8de", earth: "#dedbce", park: "#c5d2c3", water: "#b2c5ca", building: "#cecbbf" });
+    // labels stay darker than the land they sit on
+    expect(lum(BASEMAP_COLORS.label)).toBeLessThan(lum(BASEMAP_COLORS.earth) - 0.3);
   });
   it("defaults to static z/x/y tiles resolved against the origin (Pages has no 206 range support)", () => {
     const s = basemapSource("/data/basemap/{z}/{x}/{y}.mvt", "https://sf-sweep.pages.dev") as { tiles: string[]; maxzoom: number };

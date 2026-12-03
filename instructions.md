@@ -15,7 +15,7 @@ SF Sweep is a mobile-first PWA that shows San Francisco street-cleaning status f
 Production: https://sf-sweep.pages.dev.
 
 - Live mode with a 6 hour timelapse, and Plan mode with day chips (Today, All, Mon-Sun).
-- Each side of a block is its own thick line: green solid = no cleaning, amber dashed + clock = cleaning within
+- Each side of a block is its own thick line: green solid = no cleaning, yellow dashed + clock = cleaning within
   1 hour, red solid + circled x = sweeping now. Every color also has a shape and a text label.
 - Tap a block for an SF-style street sign card per side, including typical "Tickets usually ~..." citation times
   when that data is present.
