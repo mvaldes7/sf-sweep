@@ -77,6 +77,24 @@ a git merge.
 
 ## In progress
 
+- **Split the 3.95 MB sweep index into lazy chunks (Dec 3, 2026, in review).** Mike: "if it would be better for
+  mobile users, then yes, perhaps I should split it up". The app used to download `sweep-index.json` (3.95 MB) and
+  `sweep-sides.geojson` (3.77 MB) in full before it could draw a street, and the index was also too big to
+  upload through the Cloudflare connector (about 4 MB request cap). Now `pnpm data` still builds those two files, but
+  only as gitignored inputs in `data/full/`, and `scripts/split-data.ts` turns them into `public/data/sweep/`:
+  a 1 KB `manifest.json`, one `cells/{col}-{row}.json` per 0.02 x 0.015 degree grid cell (schedule plus line
+  geometry for every block that touches the cell; 55 cells, median 104 KB, largest 286 KB), `search.json` (one
+  row per block, loaded on the first street search) and `rule-counts.json` (23 KB, exact citywide Plan counts).
+  The app loads the cells for the visible map plus a margin, and fetches the cells it needs for a searched
+  address, a parked car or Safe spot. Nothing in `dist` is over 1 MB except the existing `addresses.json`
+  (below) and the JS bundle; no sweep file reaches 3 MB, and `check-dist-data.mjs` fails the build if one does,
+  if the old whole-city files are served, or if a chunk is missing. Mike's 30th Ave west-side correction
+  (CNN 1642000, Friday 7:00 to 7:30 AM) is covered by a unit test, the chunk guard and the address e2e.
+  Chunks that fail to load show a "Some blocks did not load" pill with a Retry button; first-paint loading is
+  gated on where the user is (car, location, or after 1.5 s the city view). Known limit: the zoomed-out city view
+  needs nearly every chunk, so it downloads about the same as before (still split into small requests).
+  - Not part of this change: `addresses.json` (6.6 MB, generated from the committed snapshot, loaded only on the
+    first house-number search) is still one file over 3 MB.
 - **Curb Watch restyle (Dec 3, 2026, in review).** Mike: "implement that same color scheme and styling into
   sf-sweep". Restyles the app to match [Curb Watch](https://sf-curb-watch.lovable.app/): warm parchment
   surfaces, frosted glass panels (18px blur, 20px corners), teal accent `#005e5a` for selected tabs, chips,
@@ -109,6 +127,8 @@ GitHub issues hold the backlog.
   Worker deletes older rows in batches of 100 (one D1 statement, no KV deletes; photos already expire at 30 days
   or are removed on reject). Cleanup runs in the background after the review list is built, and can be put on a
   cron when the real Worker is deployed.
+- Possible follow-up: split `addresses.json` (6.6 MB) the same way, and shrink `search.json` (958 KB; a street-name
+  table would cut it by about a third).
 - ~~Light-theme contrast for `--soon` and `--clear` in `src/style.css`~~. Addressed by the Curb Watch restyle
   (separate status text tokens; see In progress).
 - Optional Curb Watch follow-ups, only if Mike asks: a 24-hour citywide histogram on the slider, the

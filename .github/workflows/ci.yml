@@ -38,10 +38,13 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       # Committed fixtures for the e2e addresses (534 30th Ave, 1000 Valencia St).
       # No live-site download, no R2, and no pinned deployment URL.
+      # The full index and geometry are build inputs (data/full); the app is served the chunks split from them.
       - name: Install fixture sweeping data
         run: |
-          mkdir -p public/data
-          cp tests/fixtures/data/sweep-index.json tests/fixtures/data/sweep-sides.geojson tests/fixtures/data/sweep-times.json public/data/
+          mkdir -p data/full public/data
+          cp tests/fixtures/data/sweep-index.json tests/fixtures/data/sweep-sides.geojson data/full/
+          cp tests/fixtures/data/sweep-times.json public/data/
+          node scripts/split-data.ts
       - run: pnpm test:e2e
         env:
           VITE_BASEMAP_PMTILES_URL: off

@@ -5,9 +5,18 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { CORRECTIONS_PATH, invalidCorrections, loadCorrections } from "./corrections.mjs";
 
-export const REQUIRED_FILES = ["data/sweep-index.json", "data/sweep-sides.geojson", "data/sweep-times.json", "data/basemap/meta.json", "data/basemap/0/0/0.mvt"];
+export const REQUIRED_FILES = [
+  "data/sweep/manifest.json", "data/sweep/search.json", "data/sweep/rule-counts.json", "data/sweep-times.json",
+  "data/basemap/meta.json", "data/basemap/0/0/0.mvt",
+];
 
-export const JSON_DATA_FILES = ["data/sweep-index.json", "data/sweep-sides.geojson", "data/sweep-times.json"];
+export const JSON_DATA_FILES = ["data/sweep/manifest.json", "data/sweep/search.json", "data/sweep/rule-counts.json", "data/sweep-times.json"];
+
+/** The pre-split whole-city files. They are build inputs now (data/full) and must not ship: each is over 3 MB. */
+export const LEGACY_FULL_FILES = ["data/sweep-index.json", "data/sweep-sides.geojson"];
+
+/** Every file the app serves from data/sweep must stay under this (chunks are a few hundred KB; this is a hard ceiling). */
+export const SWEEP_MAX_FILE_BYTES = 3 * 1000 * 1000;
 
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -48,18 +57,20 @@ export function invalidJsonData(dist = "dist") {
     if (err) problems.push(`${rel}: ${err}`);
   };
 
-  check("data/sweep-index.json", (data) => {
-    if (!isPlainObject(data)) return "expected a JSON object with generated, source, and sides";
-    const missing = ["generated", "source", "sides"].filter((k) => !(k in data));
+  check("data/sweep/manifest.json", (data) => {
+    if (!isPlainObject(data)) return "expected a JSON object with grid, cells and files";
+    const missing = ["generated", "source", "grid", "cells", "files"].filter((k) => !(k in data));
     if (missing.length) return `missing top-level keys: ${missing.join(", ")}`;
-    if (!Array.isArray(data.sides)) return "sides must be an array";
     return null;
   });
 
-  check("data/sweep-sides.geojson", (data) => {
-    if (!isPlainObject(data) || data.type !== "FeatureCollection" || !Array.isArray(data.features)) {
-      return "expected a GeoJSON FeatureCollection with a features array";
-    }
+  check("data/sweep/search.json", (data) => {
+    if (!isPlainObject(data) || !Array.isArray(data.rows)) return "expected a JSON object with a rows array";
+    return null;
+  });
+
+  check("data/sweep/rule-counts.json", (data) => {
+    if (!isPlainObject(data) || !Array.isArray(data.rules)) return "expected a JSON object with a rules array";
     return null;
   });
 
@@ -77,19 +88,75 @@ export function invalidJsonData(dist = "dist") {
   return problems;
 }
 
+/** Manifest shape plus every listed chunk: present, valid JSON, right shape, under the size ceiling. */
+export function invalidSweepChunks(dist = "dist") {
+  const problems = [];
+  const base = join(dist, "data/sweep");
+  for (const f of LEGACY_FULL_FILES) {
+    if (existsSync(join(dist, f))) problems.push(`${f}: whole-city file must not be served (build inputs live in data/full; the app loads data/sweep/ chunks)`);
+  }
+  const mpath = join(base, "manifest.json");
+  if (!existsSync(mpath) || statSync(mpath).size === 0) return problems;
+  let m;
+  try { m = JSON.parse(readFileSync(mpath, "utf8")); } catch { return problems; } // reported by invalidJsonData
+  const g = m?.grid;
+  if (!isPlainObject(m) || m.version !== 1 || !isPlainObject(g) || !isPlainObject(m.cells) || !isPlainObject(m.files)) {
+    return [...problems, "data/sweep/manifest.json: expected version 1 with grid, cells and files"];
+  }
+  for (const k of ["lon0", "lat0", "dLon", "dLat", "cols", "rows"]) {
+    if (typeof g[k] !== "number" || !Number.isFinite(g[k])) problems.push(`data/sweep/manifest.json: grid.${k} must be a number`);
+  }
+  for (const key of Object.keys(m.cells)) {
+    const rel = `data/sweep/cells/${key}.json`;
+    const path = join(dist, rel);
+    if (!existsSync(path) || statSync(path).size === 0) { problems.push(`${rel}: listed in the manifest but missing`); continue; }
+    try {
+      const c = JSON.parse(readFileSync(path, "utf8"));
+      if (!isPlainObject(c) || !Array.isArray(c.sides) || !Array.isArray(c.lines)) problems.push(`${rel}: expected { sides, lines } arrays`);
+    } catch { problems.push(`${rel}: not valid JSON`); }
+  }
+  for (const f of listFiles(base)) {
+    const size = statSync(f).size;
+    if (size >= SWEEP_MAX_FILE_BYTES) problems.push(`${f}: ${size} bytes, over the ${SWEEP_MAX_FILE_BYTES} byte limit for served sweep files`);
+  }
+  return problems;
+}
+
+function listFiles(dir) {
+  const out = [];
+  if (!existsSync(dir)) return out;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...listFiles(p)); else out.push(p);
+  }
+  return out;
+}
+
+/** Union of every side in the built chunks (a block touching several cells appears once), sorted by id. */
+export function readChunkSides(dist = "dist") {
+  const mpath = join(dist, "data/sweep/manifest.json");
+  const m = JSON.parse(readFileSync(mpath, "utf8"));
+  const byId = new Map();
+  for (const key of Object.keys(m.cells)) {
+    const c = JSON.parse(readFileSync(join(dist, `data/sweep/cells/${key}.json`), "utf8"));
+    for (const s of c.sides) byId.set(s.id, s);
+  }
+  return { sides: [...byId.values()].sort((a, b) => a.id - b.id) };
+}
+
 /** When a built index is present, every corrections entry must appear with a `corrected` flag. */
 export function invalidCorrectedIndex(index, corrections = loadCorrections()) {
   const problems = [];
-  if (!index || !Array.isArray(index.sides)) return ["sweep-index.json: sides must be an array"];
+  if (!index || !Array.isArray(index.sides)) return ["sweep chunks: sides must be an array"];
   for (const c of corrections.corrections || []) {
     const hits = index.sides.filter((s) => String(s.cnn) === String(c.cnn) && s.side === c.side);
     if (!hits.length) {
-      problems.push(`sweep-index.json: correction cnn ${c.cnn} side ${c.side} was not applied (side missing)`);
+      problems.push(`sweep chunks: correction cnn ${c.cnn} side ${c.side} was not applied (side missing)`);
       continue;
     }
     for (const s of hits) {
       if (!s.corrected || typeof s.corrected !== "object") {
-        problems.push(`sweep-index.json: side ${s.id} (cnn ${c.cnn} ${c.side}) is missing the corrected flag`);
+        problems.push(`sweep chunks: side ${s.id} (cnn ${c.cnn} ${c.side}) is missing the corrected flag`);
       }
     }
   }
@@ -105,10 +172,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const dist = process.argv[2] || "dist";
   const missing = missingData(dist);
   const invalid = [...invalidJsonData(dist), ...corr];
-  const indexPath = join(dist, "data/sweep-index.json");
-  if (existsSync(indexPath) && statSync(indexPath).size > 0) {
-    try { invalid.push(...invalidCorrectedIndex(JSON.parse(readFileSync(indexPath, "utf8")))); }
-    catch { /* unreadable JSON is already reported by invalidJsonData */ }
+  invalid.push(...invalidSweepChunks(dist));
+  if (!invalid.length && !missing.length) {
+    try { invalid.push(...invalidCorrectedIndex(readChunkSides(dist))); }
+    catch (e) { invalid.push(`sweep chunks: unreadable (${e.message})`); }
   }
   if (missing.length || invalid.length) {
     if (missing.length) console.error(`Missing generated data in ${dist}/:\n  ${missing.join("\n  ")}`);

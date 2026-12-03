@@ -3,9 +3,9 @@
 //
 // Source: DataSF SFMTA Parking Citations (ab4h-6ztd), violation TRC7.2.22 with description STR CLEAN.
 // Only citation_issued_datetime, latitude and longitude are requested ($select). Plate columns are
-// never fetched. No truck GPS. Run after `pnpm data` (needs public/data/sweep-index.json + geojson).
+// never fetched. No truck GPS. Run after `pnpm data` (needs data/full/sweep-index.json + geojson).
 //
-// Usage: node scripts/build-ticket-times.ts [--months 24] [--out public/data] [--cache .cache/tickets.json]
+// Usage: node scripts/build-ticket-times.ts [--months 24] [--out public/data] [--src data/full] [--cache .cache/tickets.json]
 // Output: public/data/sweep-times.json { generated, source, range, counts, sides: { [sideId]: [[ruleIdx, medianMin, iqrMin, n]] } }
 import { mkdir, readFile, writeFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -19,6 +19,7 @@ const args = process.argv.slice(2);
 const arg = (k: string, d: string) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const months = Number(arg("--months", "24"));
 const outDir = arg("--out", "public/data");
+const srcDir = arg("--src", "data/full");
 const cache = arg("--cache", ".cache/tickets.json");
 
 const now = new Date();
@@ -53,8 +54,8 @@ async function fetchTickets(): Promise<[string, number, number][]> {
   return rows;
 }
 
-const idx = JSON.parse(await readFile(join(outDir, "sweep-index.json"), "utf8")) as { sides: { id: number; cnn: string; side: string; r: never[] }[] };
-const geo = JSON.parse(await readFile(join(outDir, "sweep-sides.geojson"), "utf8")) as { features: { id: number; geometry: { coordinates: [number, number][] } }[] };
+const idx = JSON.parse(await readFile(join(srcDir, "sweep-index.json"), "utf8")) as { sides: { id: number; cnn: string; side: string; r: never[] }[] };
+const geo = JSON.parse(await readFile(join(srcDir, "sweep-sides.geojson"), "utf8")) as { features: { id: number; geometry: { coordinates: [number, number][] } }[] };
 // src/data/holidays.json starts at 2026 (the app only looks forward). The ticket window reaches back
 // to late 2024, so past SFMTA enforcement holidays are listed here: standard observed dates, same set
 // as the 2026 table. Not checked against an archived SFMTA page.

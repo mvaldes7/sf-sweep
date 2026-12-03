@@ -20,6 +20,7 @@ export interface SideRecord {
   /** Present when scripts/build-data.mjs applied a posted-sign correction. */
   corrected?: SideCorrection;
 }
+/** Shape of the full build-input index (data/full/sweep-index.json). Not served: the app loads chunks (see chunks.ts). */
 export interface SweepIndex {
   generated: string;
   source: string;
@@ -41,13 +42,20 @@ export function encodeRule(r: Rule): CompactRule {
   return [r.day === "H" ? 7 : r.day, r.from, r.to, bits, r.holidays ? 1 : 0];
 }
 
+/** One block as listed in search.json (first side of the CNN). */
+export interface StreetHit { id: number; cnn: string; street: string; limits: string; mid: [number, number] }
+
+export function streetHitsFromRows(rows: [number, string, string, string, number, number][]): StreetHit[] {
+  return rows.map(([id, cnn, street, limits, lon, lat]) => ({ id, cnn, street, limits, mid: [lon, lat] }));
+}
+
 /** Very small offline street search over the dataset (no external geocoder). */
-export function searchStreets(sides: SideRecord[], q: string, limit = 8): SideRecord[] {
+export function searchStreets<T extends { cnn: string; street: string; limits: string }>(sides: T[], q: string, limit = 8): T[] {
   const needle = q.trim().toLowerCase().replace(/\s+/g, " ");
   if (needle.length < 2) return [];
   const terms = needle.split(" ");
   const seen = new Set<string>();
-  const out: SideRecord[] = [];
+  const out: T[] = [];
   for (const s of sides) {
     const hay = `${s.street} ${s.limits}`.toLowerCase();
     if (!terms.every((t) => hay.includes(t))) continue;

@@ -1,10 +1,9 @@
 /** Build-time configuration (Vite env). No secrets live here: VAPID public key is public by design. */
 export const config = {
-  /** URL of sweep-index.json (same-origin /data on Pages) */
-  indexUrl: import.meta.env.VITE_SWEEP_INDEX_URL || "/data/sweep-index.json",
-  /** URL of sweep.pmtiles; when empty the GeoJSON fallback is used */
+  /** Folder with the chunked sweep data: manifest.json, cells/*.json, search.json, rule-counts.json (same-origin /data/sweep on Pages) */
+  sweepBase: (import.meta.env.VITE_SWEEP_BASE || "/data/sweep").replace(/\/$/, ""),
+  /** URL of sweep.pmtiles; when empty line geometry comes from the per-cell chunks instead */
   pmtilesUrl: import.meta.env.VITE_SWEEP_PMTILES_URL || "",
-  geojsonUrl: import.meta.env.VITE_SWEEP_GEOJSON_URL || "/data/sweep-sides.geojson",
   /** Ticket-time line data (scripts/build-ticket-times.ts); optional, loaded on first block detail */
   timesUrl: import.meta.env.VITE_SWEEP_TIMES_URL || "/data/sweep-times.json",
   /**

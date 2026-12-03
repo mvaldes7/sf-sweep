@@ -36,7 +36,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .eyebrow { color: var(--accent); font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; }
 .red { color: var(--now-text); }
 /* Glass recipe shared by every floating surface. */
-.search, .results, .seg, .legend, .panel, .safe-btn, .search-status:not(:empty) {
+.search, .results, .seg, .legend, .panel, .safe-btn, .chunk-status, .search-status:not(:empty) {
   background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-glass);
   -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
 }
@@ -178,6 +178,8 @@ body.safe-on .timelapse { display: none; }
 .moveby.amber { border-color: var(--soon-text); color: var(--soon-text); }
 .moveby.red { border-color: var(--now-text); color: var(--now-text); }
 
+.chunk-status { display: flex; align-items: center; gap: 8px; width: fit-content; border-radius: 14px; padding: 4px 6px 4px 14px; font-size: 12px; font-weight: 500; color: var(--fg); }
+.chunk-status:has(#chunk-retry[hidden]) { padding: 8px 14px; }
 .search-status:not(:empty) { padding: 8px 14px; color: var(--fg); border-radius: 14px; font-size: 12px; }
 
 .report-form { margin-top: 12px; padding: 12px 0 0; border-top: 1px solid var(--line); }
