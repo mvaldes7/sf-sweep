@@ -15,7 +15,7 @@ import "@fontsource/space-grotesk/700.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "./style.css";
-import { parseAddress, loadAddresses, lookupAddresses, selectAddressSide, type AddressHit } from "./lib/addresses";
+import { parseAddress, loadAddressShard, lookupAddresses, selectAddressSide, type AddressHit } from "./lib/addresses";
 import { GLYPHS_URL, basemapLabelLayers, basemapLayers, basemapSource } from "./lib/basemap";
 import { config } from "./config";
 import holidaysJson from "./data/holidays.json";
@@ -640,17 +640,18 @@ async function updateSearch() {
   const version = ++searchVersion;
   const query = q.value;
   addressHits = [];
-  if (parseAddress(query)) {
+  const address = parseAddress(query);
+  if (address) {
     displayResults("");
     $("search-status").textContent = "Loading addresses...";
     try {
-      const index = await loadAddresses();
+      const index = await loadAddressShard(address.street); // one small shard per street, fetched once
       if (version !== searchVersion) return;
       addressHits = lookupAddresses(index, query);
       displayResults(addressHits.map((h, i) => `<li id="search-${i}" role="option" aria-selected="false" data-address="${i}"><b>${esc(h.label)}</b> <span class="muted">${h.baseFallback ? "Base address; suffix not found" : "Address point"}</span></li>`).join(""));
       $("search-status").textContent = addressHits.length ? `${addressHits.length} address results` : "No address found. Try the street name without a house number.";
     } catch {
-      if (version === searchVersion) $("search-status").textContent = "Addresses unavailable. Try the street name without a house number.";
+      if (version === searchVersion) $("search-status").textContent = "Addresses unavailable. Check your connection and keep typing to retry, or search the street name.";
     }
   } else {
     if (query.trim().length < 2) { displayResults(""); $("search-status").textContent = ""; return; }

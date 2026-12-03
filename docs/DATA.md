@@ -101,8 +101,14 @@ New Year's Day, Thanksgiving Day and Christmas Day. Rows with `holidays = 1` are
 PDDL and minimum coverage, drops invalid/zero-number records, deduplicates identical points,
 then writes the versioned `scripts/data/addresses.json.gz`. Review and commit that snapshot.
 Normal `pnpm dev` / `pnpm build` **never contact DataSF**: `scripts/build-addresses.mjs`
-expands it to ignored `public/addresses.json`, copied to `dist/addresses.json` by Vite.
-The build reports raw/gzip/Brotli sizes and refuses files >=25 MiB. No R2 upload, Worker
+expands it into ignored `public/addresses/`, copied to `dist/addresses/` by Vite: 32 shard files
+`{n}.json` (each `{ version: 1, streets }`; largest 322 KB, average about 208 KB) plus `manifest.json`
+(count, shard count, byte sizes). A street lives in the shard of the first word of its normalized name
+(FNV-1a hash mod 32, `addressShard` in `src/lib/addresses.ts`; the build script imports that same function,
+so Node 22.18 or newer is needed). A query only matches streets with that same first word, so one search
+fetches exactly one shard. The build reports sizes, fails any shard over 600 KB, and `check-dist-data.mjs`
+fails if the old whole-city `addresses.json` is served, a shard is missing or 3 MB or more, or a street is in
+the wrong shard. Changing the shard count or hash orphans every deployed shard; do it deliberately. No R2 upload, Worker
 change, D1 change, account, API key, geocoder, or paid resource is needed.
 
 Version 1 groups tuples by street: `[houseWithSuffix, longitudeOffset, latitudeOffset, CNN]`.
@@ -111,10 +117,11 @@ lat = offset/100000 + 37. Street names appear once; the committed gzip snapshot 
 224,327 usable/deduplicated points from 224,349 source rows in the initial snapshot;
 6,643,431 bytes raw, 1,459,566 gzip, 812,407 Brotli. Pages handles HTTP compression.
 Initial JS grows by 3.97 kB raw / 1.52 kB gzip over main (MapLibre remains the dominant bundle).
-Only an address-shaped query lazy-loads this asset; street-only searches don't load it.
-User queries remain client-side. Network failure can be retried; street search still works.
+Only an address-shaped query lazy-loads a shard (one per street group, cached for the session); street-only
+searches don't load any. User queries remain client-side. A failed shard fetch shows "Addresses
+unavailable..." and is not cached, so the next keystroke retries; street search still works.
 The service worker's existing same-origin network-first policy provides offline fallback
-once an address search has loaded the index; it is not an extra startup/precache download.
+once an address search has loaded its shard; it is not an extra startup/precache download.
 
 House letter suffixes are tried exactly first; if absent, an explicitly labelled base-address
 fallback is offered. Apartment/unit text is ignored, not unit-geocoded. Numeric ordinals,

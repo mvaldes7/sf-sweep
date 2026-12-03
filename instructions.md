@@ -50,7 +50,7 @@ Requires Node 22+ and pnpm 10. `pnpm tickets` must run on Node >= 22.18, because
 1. `pnpm install`.
 2. `pnpm data` then `pnpm tickets`. These write gitignored files under `public/data/` (streets, sides and ticket
    times). Without them the map has no sweep data. `pnpm dev` and `pnpm build` do not fetch DataSF themselves;
-   they only expand the committed address snapshot to ignored `public/addresses.json`.
+   they only expand the committed address snapshot into ignored `public/addresses/` shards (`{n}.json` + `manifest.json`).
 3. Optional: `pnpm basemap` if you want the self-hosted basemap locally (needs the `pmtiles` CLI). Set
    `VITE_BASEMAP_PMTILES_URL=off` to disable it; the app already supports that.
 4. Copy `.env.example` to `.env.local` if you need to point the PWA at the alerts Worker. The names it lists are
@@ -86,7 +86,7 @@ Requires Node 22+ and pnpm 10. `pnpm tickets` must run on Node >= 22.18, because
     `tests/fixtures/data/sweep-index.json`, `sweep-sides.geojson` and `sweep-times.json` into `public/data/`,
     and runs `pnpm test:e2e` with `VITE_BASEMAP_PMTILES_URL=off`. It does not curl the live site. The fixtures
     cover the e2e addresses (534 30th Ave and 1000 Valencia St). House-number search still uses the committed
-    `scripts/data/addresses.json.gz` snapshot that `pnpm dev` expands; there is no `addresses.json` fixture.
+    `scripts/data/addresses.json.gz` snapshot that `pnpm dev` expands; there is no address fixture.
 - **Data builds and the guard.** A production build is:
 
   ```
@@ -151,7 +151,7 @@ These are Mike's decisions; change them only on his say-so.
   and no card or paid plans. R2 is not used (decision 2026-11-04); static data including the basemap is served
   by Pages.
 - `public/data/*` is gitignored (except `public/data/.gitkeep`). Generated sweep data, ticket times and basemap
-  tiles are not in git. `public/addresses.json` is also ignored; the source of truth is
+  tiles are not in git. `public/addresses/` is also ignored; the source of truth is
   `scripts/data/addresses.json.gz`.
 - Node >= 22.18 is required for `pnpm tickets`.
 - No new Cloudflare resources, env var changes, production deploys, Worker deploys or secret changes without

@@ -55,12 +55,41 @@ export function selectAddressSide(sides: SideRecord[], hit: AddressHit): SideRec
   return candidates.sort((a, b) => distance(a) - distance(b) || a.id - b.id)[0];
 }
 
-let pending: Promise<AddressIndex> | undefined;
-export function loadAddresses(): Promise<AddressIndex> {
-  return pending ??= fetch('/addresses.json').then(async res => {
-    if (!res.ok) throw new Error('Address index unavailable');
-    const index = await res.json() as AddressIndex;
-    if (index.version !== 1 || !index.streets) throw new Error('Address index invalid');
-    return index;
-  }).catch(error => { pending = undefined; throw error; });
+/**
+ * The address index is served as ADDRESS_SHARDS small files (public/addresses/{n}.json), not one 6.6 MB file.
+ * A street goes to the shard of the FIRST WORD of its normalized name. Lookup only matches a street whose
+ * normalized name equals the query street or starts with it plus a space, so the query and every street it can
+ * match share that first word and therefore the shard: one fetch per search, never a scan of several files.
+ */
+export const ADDRESS_SHARDS = 32;
+export function streetKey(street: string): string {
+  return normalizeStreet(street).split(' ')[0] || '';
+}
+/** FNV-1a 32-bit over the first word. Must stay identical in the build script (it imports this function). */
+export function addressShard(street: string): number {
+  let h = 0x811c9dc5;
+  for (const ch of streetKey(street)) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h % ADDRESS_SHARDS;
+}
+export interface AddressShardManifest { version: 1; dataset: string; license: string; count: number; shards: number; files: Record<string, number> }
+
+const pending = new Map<number, Promise<AddressIndex>>();
+/** Fetch (once) the shard that holds a normalized street. A failed fetch is forgotten so the next search retries. */
+export function loadAddressShard(street: string): Promise<AddressIndex> {
+  const n = addressShard(street);
+  let p = pending.get(n);
+  if (!p) {
+    p = fetch(`/addresses/${n}.json`).then(async res => {
+      if (!res.ok) throw new Error('Address index unavailable');
+      const index = await res.json() as AddressIndex;
+      if (index.version !== 1 || !index.streets) throw new Error('Address index invalid');
+      return index;
+    });
+    pending.set(n, p);
+    p.catch(() => { if (pending.get(n) === p) pending.delete(n); });
+  }
+  return p;
 }
