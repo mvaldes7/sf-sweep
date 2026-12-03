@@ -5,6 +5,8 @@ import holidaysJson from "../src/data/holidays.json";
 import { PAGES_MAX_FILE_BYTES, makeTempFiles, oversized, readJsonIfExists, writeTempFiles } from "../scripts/check-asset-size.mjs";
 import { crossesMidnight } from "../src/lib/schedule";
 import { splitSweepData } from "../scripts/split-sweep.ts";
+import { shardAddresses, MAX_SHARD_BYTES } from "../scripts/shard-addresses.ts";
+import { ADDRESS_SHARDS, addressShard } from "../src/lib/addresses";
 import { type CompactRule, decodeRule, type SweepIndex } from "../src/lib/data";
 
 describe("holiday table expiry", () => {
@@ -154,5 +156,56 @@ describe("browser data fixtures", () => {
         expect(iqr).toBeGreaterThanOrEqual(0);
       }
     }
+  });
+});
+
+describe("address shards", () => {
+  const streets = { "30TH AVE": [["534", -48970, 77904, 1642000]], "MARKET ST": [["1", -40000, 78000, 5]], "01ST ST": [["1", -41000, 78000, 6]], "VALENCIA ST": [["1000", -42000, 76000, 7]] };
+  const snapshot = { version: 1 as const, dataset: "3mea-di5p", license: "PDDL", count: 4, streets: streets as never };
+  const dist = (files: Record<string, string>) => writeDist(Object.fromEntries(Object.entries(files).map(([k, v]) => [`addresses/${k}`, v])));
+
+  it("splits every point into the shard its street hashes to, and drops none", () => {
+    const { files, manifest } = shardAddresses(snapshot);
+    expect(Object.keys(files)).toHaveLength(ADDRESS_SHARDS + 1);
+    let rows = 0;
+    for (let n = 0; n < ADDRESS_SHARDS; n++) {
+      for (const [street, list] of Object.entries(JSON.parse(files[`${n}.json`]).streets as Record<string, unknown[]>)) {
+        expect(addressShard(street)).toBe(n);
+        rows += list.length;
+      }
+    }
+    expect(rows).toBe(4);
+    expect(manifest.shards).toBe(ADDRESS_SHARDS);
+    expect(manifest.count).toBe(4);
+  });
+
+  it("refuses a shard over the size ceiling", () => {
+    const rows = Array.from({ length: 30000 }, (_, i) => [String(i + 1), -48970, 77904, 1642000]);
+    expect(() => shardAddresses({ ...snapshot, streets: { "30TH AVE": rows } as never })).toThrow(/raise ADDRESS_SHARDS/);
+    expect(MAX_SHARD_BYTES).toBeLessThan(3_000_000);
+  });
+
+  it("guard accepts good shards and flags a legacy file, a misplaced street, a missing shard and an oversized shard", async () => {
+    const { invalidAddressShards, SWEEP_MAX_FILE_BYTES } = await import("../scripts/check-dist-data.mjs");
+    const good = shardAddresses(snapshot).files;
+    expect(invalidAddressShards(dist(good))).toEqual([]);
+    const bad = { ...good };
+    const wrong = (addressShard("MARKET ST") + 1) % ADDRESS_SHARDS;
+    bad[`${wrong}.json`] = JSON.stringify({ version: 1, streets: { "MARKET ST": [["1", 0, 0, 5]] } });
+    delete bad["7.json"];
+    bad["8.json"] = "x".repeat(SWEEP_MAX_FILE_BYTES);
+    const files = Object.fromEntries(Object.entries(bad).map(([k, v]) => [`addresses/${k}`, v]));
+    files["addresses.json"] = "{}";
+    const problems = invalidAddressShards(writeDist(files)).join("\n");
+    expect(problems).toMatch(/addresses\.json: whole address index must not be served/);
+    expect(problems).toMatch(/street MARKET ST belongs in shard/);
+    expect(problems).toMatch(/addresses\/7\.json: missing/);
+    expect(problems).toMatch(/addresses\/8\.json: \d+ bytes, over the/);
+    expect(problems).toMatch(/shards hold \d+ points but manifest says 4/);
+  });
+
+  it("guard fails when the manifest is missing", async () => {
+    const { invalidAddressShards } = await import("../scripts/check-dist-data.mjs");
+    expect(invalidAddressShards(dist({ "0.json": "{}" })).join("\n")).toMatch(/manifest\.json: missing/);
   });
 });

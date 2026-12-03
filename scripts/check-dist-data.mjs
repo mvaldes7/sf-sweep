@@ -3,6 +3,7 @@
 // Set ALLOW_MISSING_DATA=1 to skip (CI only; CI has no generated data).
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { ADDRESS_SHARDS, addressShard } from "../src/lib/addresses.ts";
 import { CORRECTIONS_PATH, invalidCorrections, loadCorrections } from "./corrections.mjs";
 
 export const REQUIRED_FILES = [
@@ -122,6 +123,44 @@ export function invalidSweepChunks(dist = "dist") {
   return problems;
 }
 
+/**
+ * The address index ships as dist/addresses/{n}.json shards plus manifest.json (never the old 6.6 MB addresses.json).
+ * Every shard must exist, parse, stay under the size ceiling, and hold only streets that hash to that shard
+ * (the client fetches exactly one shard per search, so a street in the wrong shard would be unfindable).
+ */
+export function invalidAddressShards(dist = "dist") {
+  const problems = [];
+  if (existsSync(join(dist, "addresses.json"))) problems.push("addresses.json: whole address index must not be served (the app loads addresses/{n}.json shards)");
+  const mpath = join(dist, "addresses/manifest.json");
+  if (!existsSync(mpath) || statSync(mpath).size === 0) return [...problems, "addresses/manifest.json: missing (run node scripts/build-addresses.mjs)"];
+  let m;
+  try { m = JSON.parse(readFileSync(mpath, "utf8")); } catch { return [...problems, "addresses/manifest.json: not valid JSON"]; }
+  if (!isPlainObject(m) || m.version !== 1 || m.shards !== ADDRESS_SHARDS || !isPlainObject(m.files) || !Number.isInteger(m.count)) {
+    return [...problems, `addresses/manifest.json: expected version 1 with ${ADDRESS_SHARDS} shards, files and count`];
+  }
+  let rows = 0;
+  for (let n = 0; n < m.shards; n++) {
+    const rel = `addresses/${n}.json`;
+    const path = join(dist, rel);
+    if (!existsSync(path) || statSync(path).size === 0) { problems.push(`${rel}: missing`); continue; }
+    const size = statSync(path).size;
+    if (size >= SWEEP_MAX_FILE_BYTES) problems.push(`${rel}: ${size} bytes, over the ${SWEEP_MAX_FILE_BYTES} byte limit`);
+    try {
+      const shard = JSON.parse(readFileSync(path, "utf8"));
+      if (!isPlainObject(shard) || shard.version !== 1 || !isPlainObject(shard.streets)) { problems.push(`${rel}: expected { version: 1, streets }`); continue; }
+      for (const [street, list] of Object.entries(shard.streets)) {
+        if (addressShard(street) !== n) problems.push(`${rel}: street ${street} belongs in shard ${addressShard(street)}`);
+        rows += Array.isArray(list) ? list.length : 0;
+      }
+    } catch { problems.push(`${rel}: not valid JSON`); }
+  }
+  if (rows !== m.count) problems.push(`addresses: shards hold ${rows} points but manifest says ${m.count}`);
+  for (const f of listFiles(join(dist, "addresses"))) {
+    if (!/addresses[\\/](manifest|\d+)\.json$/.test(f)) problems.push(`${f}: unexpected file in addresses/`);
+  }
+  return problems;
+}
+
 function listFiles(dir) {
   const out = [];
   if (!existsSync(dir)) return out;
@@ -166,13 +205,15 @@ export function invalidCorrectedIndex(index, corrections = loadCorrections()) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const corr = invalidCorrectionsFile();
   if (process.env.ALLOW_MISSING_DATA === "1") {
-    if (corr.length) { console.error(`Invalid corrections file:\n  ${corr.join("\n  ")}`); process.exit(1); }
+    // Addresses come from the committed snapshot, not generated data, so they are always checked when a dist exists.
+    const addr = existsSync(join(process.argv[2] || "dist", "addresses")) ? invalidAddressShards(process.argv[2] || "dist") : [];
+    if (corr.length || addr.length) { console.error(`Invalid corrections file or address shards:\n  ${[...corr, ...addr].join("\n  ")}`); process.exit(1); }
     console.log("data check skipped (ALLOW_MISSING_DATA=1)"); process.exit(0);
   }
   const dist = process.argv[2] || "dist";
   const missing = missingData(dist);
   const invalid = [...invalidJsonData(dist), ...corr];
-  invalid.push(...invalidSweepChunks(dist));
+  invalid.push(...invalidSweepChunks(dist), ...invalidAddressShards(dist));
   if (!invalid.length && !missing.length) {
     try { invalid.push(...invalidCorrectedIndex(readChunkSides(dist))); }
     catch (e) { invalid.push(`sweep chunks: unreadable (${e.message})`); }

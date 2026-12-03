@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadAddresses, lookupAddresses, normalizeStreet, parseAddress, selectAddressSide, type AddressIndex, type AddressHit } from '../src/lib/addresses';
+import { ADDRESS_SHARDS, addressShard, loadAddressShard, lookupAddresses, normalizeStreet, parseAddress, selectAddressSide, type AddressIndex, type AddressHit } from '../src/lib/addresses';
 import { searchStreets, type SideRecord } from '../src/lib/data';
 const index: AddressIndex = { version: 1, streets: {
   '30TH AVE': [['534', -48970, 77904, 1642000], ['534A', -48971, 77905, 1642000], ['535', -48900, 77904, 1642000]],
@@ -55,12 +55,45 @@ describe('sweeping segment selection', () => {
   });
   it('normalizes EAS/sweep street spellings', () => expect(selectAddressSide(sides, { ...hit, street: 'Thirtieth Avenue' } as AddressHit)?.id).toBe(1));
 });
-it('lazy load reports failure and allows retry (no permanently cached rejection)', async () => {
-  const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false }).mockResolvedValue({ ok: true, json: async () => index });
-  vi.stubGlobal('fetch', fetchMock);
-  await expect(loadAddresses()).rejects.toThrow('unavailable');
-  await expect(loadAddresses()).resolves.toBe(index);
-  await loadAddresses();
-  expect(fetchMock).toHaveBeenCalledTimes(2);
-  vi.unstubAllGlobals();
+describe('address shards', () => {
+  it('sends a query and every street it can match to the same shard', () => {
+    const pairs: [string, string][] = [['30th avenue', '30TH AVE'], ['thirtieth ave', '30TH AVE'], ['1 first street', '01ST ST'], ['Twenty-First Avenue', '21ST AVE'],
+      ['market', 'MARKET ST'], ['market st', 'MARKET ST'], ['mission', 'MISSION BAY BLVD NORTH'], ['Van Ness Av', 'VAN NESS AVE'], ["O'Farrell St", 'OFARRELL ST'], ['3rd', '03RD ST']];
+    for (const [query, street] of pairs) {
+      const parsed = parseAddress(`1 ${query}`)!;
+      expect(addressShard(parsed.street), `${query} vs ${street}`).toBe(addressShard(street));
+    }
+    expect(lookupAddresses(index, '534 30th').map(h => h.label)).toEqual(['534 30TH AVE', '534 30TH ST']); // prefix query still spans avenue and street (same shard)
+  });
+  it('is stable and in range', () => {
+    expect(addressShard('30TH AVE')).toBe(addressShard('30th avenue'));
+    for (const s of ['30TH AVE', 'MARKET ST', 'VALENCIA ST', '', 'X']) {
+      const n = addressShard(s);
+      expect(Number.isInteger(n) && n >= 0 && n < ADDRESS_SHARDS).toBe(true);
+    }
+    // Pinned so a change to the hash (which would orphan every deployed shard) is deliberate.
+    expect([addressShard('30TH AVE'), addressShard('VALENCIA ST'), addressShard('MARKET ST')]).toEqual([22, 2, 17]);
+  });
+});
+describe('shard loading', () => {
+  it('fetches only the shard for the street, once, and keeps shards separate', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => ({ version: 1, streets: { url } }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    const a = await loadAddressShard('30 ave');
+    await loadAddressShard('30th avenue'); // same shard: no second request
+    const b = await loadAddressShard('valencia st');
+    expect(fetchMock.mock.calls.map(c => c[0])).toEqual([`/addresses/${addressShard('30 ave')}.json`, `/addresses/${addressShard('valencia st')}.json`]);
+    expect(a).not.toBe(b);
+    vi.unstubAllGlobals();
+  });
+  it('reports failure and allows retry (no permanently cached rejection)', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true, json: async () => ({ version: 2 }) }).mockResolvedValue({ ok: true, json: async () => index });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(loadAddressShard('retry st')).rejects.toThrow('unavailable');
+    await expect(loadAddressShard('retry st')).rejects.toThrow('invalid');
+    await expect(loadAddressShard('retry st')).resolves.toBe(index);
+    await loadAddressShard('retry st');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    vi.unstubAllGlobals();
+  });
 });

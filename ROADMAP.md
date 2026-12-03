@@ -13,8 +13,8 @@ merged Nov 27, 2026 behind a default-off flag.
 
 ## Shipped
 
-Dates are merge dates (Pacific time), except the Nov 18 production deploy, which is a Pages upload rather than
-a git merge.
+Dates are merge dates (Pacific time), except the Nov 18 and Dec 3 production deploys, which are Pages uploads rather than
+git merges.
 
 ### Foundation (Nov 4, 2026)
 
@@ -75,35 +75,18 @@ a git merge.
   is still the 503 stub. Deploying the real Worker, flipping the flag, and a frontend Pages deploy each need
   Mike's separate OK.
 
-## In progress
+### Curb Watch restyle and lazy sweep chunks (Dec 3, 2026)
 
-- **Split the 3.95 MB sweep index into lazy chunks (Dec 3, 2026, in review).** Mike: "if it would be better for
-  mobile users, then yes, perhaps I should split it up". The app used to download `sweep-index.json` (3.95 MB) and
-  `sweep-sides.geojson` (3.77 MB) in full before it could draw a street, and the index was also too big to
-  upload through the Cloudflare connector (about 4 MB request cap). Now `pnpm data` still builds those two files, but
-  only as gitignored inputs in `data/full/`, and `scripts/split-data.ts` turns them into `public/data/sweep/`:
-  a 1 KB `manifest.json`, one `cells/{col}-{row}.json` per 0.02 x 0.015 degree grid cell (schedule plus line
-  geometry for every block that touches the cell; 55 cells, median 104 KB, largest 286 KB), `search.json` (one
-  row per block, loaded on the first street search) and `rule-counts.json` (23 KB, exact citywide Plan counts).
-  The app loads the cells for the visible map plus a margin, and fetches the cells it needs for a searched
-  address, a parked car or Safe spot. Nothing in `dist` is over 1 MB except the existing `addresses.json`
-  (below) and the JS bundle; no sweep file reaches 3 MB, and `check-dist-data.mjs` fails the build if one does,
-  if the old whole-city files are served, or if a chunk is missing. Mike's 30th Ave west-side correction
-  (CNN 1642000, Friday 7:00 to 7:30 AM) is covered by a unit test, the chunk guard and the address e2e.
-  Chunks that fail to load show a "Some blocks did not load" pill with a Retry button; first-paint loading is
-  gated on where the user is (car, location, or after 1.5 s the city view). Known limit: the zoomed-out city view
-  needs nearly every chunk, so it downloads about the same as before (still split into small requests).
-  - Not part of this change: `addresses.json` (6.6 MB, generated from the committed snapshot, loaded only on the
-    first house-number search) is still one file over 3 MB.
-- **Curb Watch restyle (Dec 3, 2026, in review).** Mike: "implement that same color scheme and styling into
+- **Curb Watch restyle.** Mike: "implement that same color scheme and styling into
   sf-sweep". Restyles the app to match [Curb Watch](https://sf-curb-watch.lovable.app/): warm parchment
   surfaces, frosted glass panels (18px blur, 20px corners), teal accent `#005e5a` for selected tabs, chips,
   Play, Park here and focus rings, Space Grotesk for UI text and JetBrains Mono for times and counts (both
   OFL, self-hosted through `@fontsource`, no Google Fonts CDN), and Curb Watch's status paint (`#35c26d`,
   `#fbd530`, `#fd2a37`) on map lines and legend swatches only. Protomaps basemap retinted to Curb Watch's
   map tokens. The 2D map, the 6-hour play-to-start slider (restyled, not rebuilt), dashed "within 1 hr"
-  lines, the SFMTA sign facsimile and Noto Sans map labels are unchanged. Not deployed; a Pages deploy needs
-  Mike's OK.
+  lines, the SFMTA sign facsimile and Noto Sans map labels are unchanged. Merged as
+  [#15](https://github.com/mvaldes7/sf-sweep/pull/15) (`a155a4c`) and live in production through deployment
+  `8d54cb42` (below); `a155a4c` was never deployed on its own.
   - **Light-only, by Mike's call (Dec 3, 2026: "go light-on").** The system dark theme, its tokens and the
     dark basemap variant were removed. `color-scheme` and `theme-color` are light only.
   - Fixed in this PR: light-theme status text contrast. Words now use darker `--clear-text`, `--soon-text`,
@@ -116,6 +99,39 @@ a git merge.
   - Fixed in this PR: tabs, chips, pills, the close button and the locate button now have 44px hit areas.
   - Finding: pale yellow `#fbd530` on the paper basemap is about 1.03:1, so the dashed "within 1 hr" line
     sits on a darker olive casing and a stronger light glow to stay readable when zoomed out.
+- **Split the 3.95 MB sweep index into lazy chunks.** Mike: "if it would be better for
+  mobile users, then yes, perhaps I should split it up". The app used to download `sweep-index.json` (3.95 MB) and
+  `sweep-sides.geojson` (3.77 MB) in full before it could draw a street, and the index was also too big to
+  upload through the Cloudflare connector (about 4 MB request cap). Now `pnpm data` still builds those two files, but
+  only as gitignored inputs in `data/full/`, and `scripts/split-data.ts` turns them into `public/data/sweep/`:
+  a 1 KB `manifest.json`, one `cells/{col}-{row}.json` per 0.02 x 0.015 degree grid cell (schedule plus line
+  geometry for every block that touches the cell; 55 cells, median 104 KB, largest 286 KB), `search.json` (one
+  row per block, loaded on the first street search) and `rule-counts.json` (23 KB, exact citywide Plan counts).
+  The app loads the cells for the visible map plus a margin, and fetches the cells it needs for a searched
+  address, a parked car or Safe spot. Nothing in `dist` is over 1 MB except the then-existing `addresses.json`
+  (sharded since, see In progress) and the JS bundle; no sweep file reaches 3 MB, and `check-dist-data.mjs` fails the build if one does,
+  if the old whole-city files are served, or if a chunk is missing. Mike's 30th Ave west-side correction
+  (CNN 1642000, Friday 7:00 to 7:30 AM) is covered by a unit test, the chunk guard and the address e2e.
+  Chunks that fail to load show a "Some blocks did not load" pill with a Retry button; first-paint loading is
+  gated on where the user is (car, location, or after 1.5 s the city view). Known limit: the zoomed-out city view
+  needs nearly every chunk, so it downloads about the same as before (still split into small requests).
+  - Merged as [#16](https://github.com/mvaldes7/sf-sweep/pull/16) (`8776418`) and deployed to production as Pages
+    deployment `8d54cb42-b3c0-4e8b-b5f6-34658a39c39e` (Dec 3, 2026, 3:22 PM PST; rollback target
+    `f736a5fb-7f28-4145-aa40-5f849e8a9956`). `addresses.json` was not part of that change; see In progress.
+
+## In progress
+
+- **Split `addresses.json` (6.6 MB) into lazy shards (Dec 3, 2026, in review).** Follow-up to the sweep index split,
+  Planned as the follow-up to the sweep index split. House-number search used to download one 6,643,431-byte `addresses.json` (812 KB
+  Brotli) on the first address-shaped query, the last served file over 3 MB. `scripts/build-addresses.mjs` now
+  expands the committed snapshot into 32 shards, `public/addresses/{n}.json` (largest 322 KB, average about
+  208 KB), plus a small `manifest.json`. A street goes to the shard of the first word of its normalized name
+  (FNV-1a hash mod 32, `addressShard` in `src/lib/addresses.ts`). Lookup only matches streets that equal the
+  query street or start with it plus a space, so a query and everything it can match share one shard: a search
+  fetches one shard, once per session, and never scans several. Loading and error states are unchanged except the
+  error text now says to keep typing to retry (a failed shard is not cached). `check-dist-data.mjs` fails the
+  build if `addresses.json` is served, a shard is missing or 3 MB or more, or a street sits in the wrong shard.
+  The build also fails any shard over 600 KB. No new file, Worker, D1 or R2 change.
 
 ## Planned / backlog
 
@@ -127,10 +143,9 @@ GitHub issues hold the backlog.
   Worker deletes older rows in batches of 100 (one D1 statement, no KV deletes; photos already expire at 30 days
   or are removed on reject). Cleanup runs in the background after the review list is built, and can be put on a
   cron when the real Worker is deployed.
-- Possible follow-up: split `addresses.json` (6.6 MB) the same way, and shrink `search.json` (958 KB; a street-name
-  table would cut it by about a third).
+- Possible follow-up: shrink `search.json` (958 KB; a street-name table would cut it by about a third).
 - ~~Light-theme contrast for `--soon` and `--clear` in `src/style.css`~~. Addressed by the Curb Watch restyle
-  (separate status text tokens; see In progress).
+  (separate status text tokens; see Curb Watch restyle in Shipped).
 - Optional Curb Watch follow-ups, only if Mike asks: a 24-hour citywide histogram on the slider, the
   2-hour green-to-yellow-to-red color ramp, and a 35° map tilt. Each is a product change, not a style token.
 - An optional ruleset on `main` (required checks, no direct pushes). The repo currently has no rulesets and

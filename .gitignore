@@ -15,6 +15,7 @@ tmp
 .cache
 
 /public/addresses.json
+/public/addresses/
 
 /test-results
 /playwright-report

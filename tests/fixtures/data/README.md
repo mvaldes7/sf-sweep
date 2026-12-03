@@ -7,7 +7,7 @@ side selection can compare midpoints. Street-only search for "30th ave" also
 resolves from the 30th Ave sides.
 
 House-number search still uses the committed `scripts/data/addresses.json.gz`
-snapshot (`pnpm dev` / `pnpm build` expand it to `public/addresses.json`), so
+snapshot (`pnpm dev` / `pnpm build` expand it to `public/addresses/` shards), so
 these fixtures do not include an address index.
 
 Shapes follow the real files from `pnpm data` and `pnpm tickets`. Copy into
