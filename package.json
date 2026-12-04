@@ -21,6 +21,7 @@
     "basemap": "bash scripts/build-basemap.sh",
     "deploy:preview": "pnpm build && npx -y wrangler@4 pages deploy dist --project-name sf-sweep --branch feat-v1",
     "addresses:refresh": "node scripts/refresh-addresses.mjs",
+    "icons": "python3 scripts/build-icons.py",
     "tickets": "node scripts/build-ticket-times.ts"
   },
   "dependencies": {

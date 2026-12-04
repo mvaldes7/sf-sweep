@@ -109,7 +109,7 @@ git merges.
   row per block, loaded on the first street search) and `rule-counts.json` (23 KB, exact citywide Plan counts).
   The app loads the cells for the visible map plus a margin, and fetches the cells it needs for a searched
   address, a parked car or Safe spot. Nothing in `dist` is over 1 MB except the then-existing `addresses.json`
-  (sharded since, see In progress) and the JS bundle; no sweep file reaches 3 MB, and `check-dist-data.mjs` fails the build if one does,
+  (sharded since, see Shipped) and the JS bundle; no sweep file reaches 3 MB, and `check-dist-data.mjs` fails the build if one does,
   if the old whole-city files are served, or if a chunk is missing. Mike's 30th Ave west-side correction
   (CNN 1642000, Friday 7:00 to 7:30 AM) is covered by a unit test, the chunk guard and the address e2e.
   Chunks that fail to load show a "Some blocks did not load" pill with a Retry button; first-paint loading is
@@ -117,21 +117,33 @@ git merges.
   needs nearly every chunk, so it downloads about the same as before (still split into small requests).
   - Merged as [#16](https://github.com/mvaldes7/sf-sweep/pull/16) (`8776418`) and deployed to production as Pages
     deployment `8d54cb42-b3c0-4e8b-b5f6-34658a39c39e` (Dec 3, 2026, 3:22 PM PST; rollback target
-    `f736a5fb-7f28-4145-aa40-5f849e8a9956`). `addresses.json` was not part of that change; see In progress.
+    `f736a5fb-7f28-4145-aa40-5f849e8a9956`). `addresses.json` was not part of that change; it was split next.
+- **Split `addresses.json` (6.6 MB) into lazy shards.** House-number search used to download one 6,643,431-byte
+  `addresses.json` (812 KB Brotli) on the first address-shaped query, the last served file over 3 MB.
+  `scripts/build-addresses.mjs` expands the committed snapshot into 32 shards, `public/addresses/{n}.json`
+  (largest 322 KB, average about 208 KB), plus a small `manifest.json`. A street goes to the shard of the first
+  word of its normalized name (FNV-1a hash mod 32, `addressShard` in `src/lib/addresses.ts`). Lookup only matches
+  streets that equal the query street or start with it plus a space, so a search fetches one shard, once per
+  session. Merged as [#17](https://github.com/mvaldes7/sf-sweep/pull/17) (`77e111b`) and deployed to production as
+  Pages deployment `80250e48-a06c-4aaf-8351-c82b5f736391` (Dec 3, 2026, 3:48 PM PST; rollback target
+  `8d54cb42-b3c0-4e8b-b5f6-34658a39c39e`).
 
 ## In progress
 
-- **Split `addresses.json` (6.6 MB) into lazy shards (Dec 3, 2026, in review).** Follow-up to the sweep index split,
-  Planned as the follow-up to the sweep index split. House-number search used to download one 6,643,431-byte `addresses.json` (812 KB
-  Brotli) on the first address-shaped query, the last served file over 3 MB. `scripts/build-addresses.mjs` now
-  expands the committed snapshot into 32 shards, `public/addresses/{n}.json` (largest 322 KB, average about
-  208 KB), plus a small `manifest.json`. A street goes to the shard of the first word of its normalized name
-  (FNV-1a hash mod 32, `addressShard` in `src/lib/addresses.ts`). Lookup only matches streets that equal the
-  query street or start with it plus a space, so a query and everything it can match share one shard: a search
-  fetches one shard, once per session, and never scans several. Loading and error states are unchanged except the
-  error text now says to keep typing to retry (a failed shard is not cached). `check-dist-data.mjs` fails the
-  build if `addresses.json` is served, a shard is missing or 3 MB or more, or a street sits in the wrong shard.
-  The build also fails any shard over 600 KB. No new file, Worker, D1 or R2 change.
+- **Stop the My car card covering the Plan date on a phone (Dec 3, 2026, in review).** Mike: "Fix this overlap
+  issue." On a phone in Plan mode with a parked car, both cards were `position: fixed` at the same bottom edge, so
+  the car card covered the "PLAN - SWEEPING ON" date heading. `#plan` and `#car` now live in a `#dock` column
+  (plan above car, 8px gap) that sits above the attribution bar. The column's max height leaves the header, a
+  96px strip of map, and the attribution visible; it scrolls if both cards cannot fit. `--top-h` is measured live.
+  Desktop is unchanged: plan stays bottom-left, car stays bottom-right. A Playwright test asserts no bounding-box
+  overlap at 390x844 and 360x740, with and without a saved car, and on desktop. Before/after shots are in
+  `docs/layout-shots/`.
+- **Curb Watch app icon (Dec 3, 2026, in review).** Mike: "update the app icon to match the new color scheme."
+  The same street-grid motif, recolored to parchment `#eae8de` and teal `#005e5a`. `scripts/build-icons.py`
+  writes `public/icons/icon.svg`, PNG fallbacks (`icon-32.png`, `icon-192.png`, `icon-512.png`), a 180px
+  `apple-touch-icon.png`, a maskable 512 with the motif inset in the 80% safe zone, and `public/favicon.ico`
+  (16/32/48). The manifest keeps `theme_color` and `background_color` at `#eae8de` and lists the maskable icon
+  separately (`purpose: maskable`). `index.html` `theme-color` stays `#eae8de`. No emoji.
 
 ## Planned / backlog
 
