@@ -1,5 +1,5 @@
 [hidden] { display: none !important; }
-:root { --attrib-h: 18px; --car-h: 0px; }
+:root { --attrib-h: 18px; --car-h: 0px; --top-h: 200px; }
 /*
  * Curb Watch look (warm paper, frosted glass, teal accent). Light-only by Mike's call (Dec 3, 2026).
  * Map paint and chrome share these values: keep palette() in src/main.ts and BASEMAP_COLORS in
@@ -118,7 +118,38 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .fine { font-size: 12px; color: var(--muted); text-wrap: pretty; }
 .corrected-note { margin: 6px 0 0; text-align: center; letter-spacing: 0.01em; }
 /* My car: compact bar at the bottom (never covers search, mode tabs or legend); "More" expands details. */
+/* Plan + car share one bottom-sheet column on a phone, so the date heading is never covered.
+   Desktop keeps the car on the right and the plan at the bottom left. */
+.dock {
+  position: fixed;
+  left: 8px; right: 8px;
+  bottom: calc(var(--attrib-h) + 6px + env(safe-area-inset-bottom));
+  z-index: 3;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* Leave the header, a strip of map, and the attribution bar unobstructed. The column scrolls if both cards cannot fit. */
+  max-height: calc(100vh - env(safe-area-inset-top) - var(--top-h) - 16px - 72px - var(--attrib-h) - 6px - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - env(safe-area-inset-top) - var(--top-h) - 16px - 72px - var(--attrib-h) - 6px - env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* Cards use backdrop-filter, which can paint past overflow:auto; clip-path keeps the column above the attribution bar. */
+  isolation: isolate;
+  contain: paint;
+  clip-path: inset(0);
+  pointer-events: none;
+}
+.dock > .panel {
+  position: relative;
+  left: auto; right: auto; bottom: auto;
+  max-width: none;
+  width: 100%;
+  pointer-events: auto;
+  flex: 0 0 auto;
+}
 .car { z-index: 4; padding: 10px 12px; max-height: calc(100vh - var(--attrib-h) - 16px - env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain; }
+.dock .car { max-height: none; overflow: visible; z-index: auto; }
 .car-bar { display: flex; gap: 8px; align-items: center; }
 .car-bar-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .car-bar-main .st { font-size: 13px; }
@@ -130,11 +161,20 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .car.expanded .car-more { display: block; max-height: 45vh; overflow: auto; margin-top: 6px; }
 /* --car-h is measured live (ResizeObserver) so wrapping or large text never overlaps the timelapse. */
 body:has(.car:not([hidden])) :is(.timelapse, .safe-panel) { bottom: calc(var(--attrib-h) + 6px + env(safe-area-inset-bottom) + var(--car-h) + 8px); }
-@media (min-width: 900px) { .car { left: auto; right: 8px; width: 400px; } body:has(.car:not([hidden])) :is(.timelapse, .safe-panel) { bottom: calc(var(--attrib-h) + 6px + env(safe-area-inset-bottom)); } }
+@media (min-width: 900px) {
+  .dock { right: auto; width: min(520px, calc(100% - 16px)); max-height: none; overflow: visible; contain: none; clip-path: none; isolation: auto; }
+  .dock .car, .car {
+    position: fixed; left: auto; right: 8px; width: 400px;
+    bottom: calc(var(--attrib-h) + 6px + env(safe-area-inset-bottom));
+    max-height: calc(100vh - var(--attrib-h) - 16px - env(safe-area-inset-bottom));
+    overflow: auto;
+  }
+  body:has(.car:not([hidden])) :is(.timelapse, .safe-panel) { bottom: calc(var(--attrib-h) + 6px + env(safe-area-inset-bottom)); }
+}
 .toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 160px); z-index: 10; background: var(--card); color: var(--fg);
   border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 16px; padding: 10px 14px; font-size: 14px; font-weight: 500; max-width: min(92vw, 420px);
   box-shadow: var(--shadow-glass); text-wrap: pretty; }
-.car:not([hidden]) ~ .sheet { z-index: 6; }
+body:has(#car:not([hidden])) .sheet { z-index: 6; }
 .car-h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
 .car-grid { display: grid; grid-template-columns: 1fr 140px; gap: 12px; margin: 8px 0; }
 .count { display: flex; gap: 14px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 30px; font-weight: 500; }

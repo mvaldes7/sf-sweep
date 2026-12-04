@@ -9,7 +9,9 @@
   <meta name="apple-mobile-web-app-title" content="SF Sweep" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="icon" href="/icons/icon-32.png" type="image/png" sizes="32x32" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180" />
   <title>SF Sweep - street cleaning by side of street</title>
 </head>
 <body>
@@ -59,8 +61,10 @@
     <div id="tl-label" class="tl-label"></div>
   </section>
 
-  <section id="plan" class="panel plan" hidden></section>
-  <section id="car" class="panel car" hidden></section>
+  <div id="dock" class="dock">
+    <section id="plan" class="panel plan" hidden></section>
+    <section id="car" class="panel car" hidden></section>
+  </div>
   <section id="safe" class="panel safe-panel" aria-live="polite" hidden></section>
   <section id="detail" class="panel sheet" hidden></section>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>

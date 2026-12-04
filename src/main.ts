@@ -751,6 +751,7 @@ renderChips();
 setMode("live");
 trackHeight($("car"), document.documentElement, "--car-h", window.ResizeObserver);
 trackHeight($("attrib"), document.documentElement, "--attrib-h", window.ResizeObserver);
+trackHeight(document.querySelector(".top")!, document.documentElement, "--top-h", window.ResizeObserver);
 bindMapViewport(map, map.getContainer(), { RO: window.ResizeObserver });
 function boot() {
   store.init().then(() => {
