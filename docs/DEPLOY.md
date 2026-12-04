@@ -7,7 +7,7 @@ Everything here fits the Cloudflare free plan. Do not enable Workers Paid, custo
 | Resource | Type | ID / URL | State |
 | --- | --- | --- | --- |
 | `sf-sweep` | D1 database | `6e39009c-f6fa-4e1f-837a-b866fcdd189c` | created, `worker/schema.sql` applied |
-| `sf-sweep` | Pages project | https://sf-sweep.pages.dev (preview: https://feat-v1.sf-sweep.pages.dev) | created 2026-11-02, production branch main; production deployed 80250e48-a06c-4aaf-8351-c82b5f736391 from 77e111b060f12b8f866ba04d53b9b35b179e3b7d on Dec 3, 2026 (rollback: 8d54cb42-b3c0-4e8b-b5f6-34658a39c39e) |
+| `sf-sweep` | Pages project | https://sf-sweep.pages.dev (preview: https://feat-v1.sf-sweep.pages.dev) | created 2026-11-02, production branch main; production deployed 96e05556-bf9b-44b5-9d12-cd517c1891ed from 3e1e02377c8587735a198167afb422b633825e8b on Dec 3, 2026 (rollback: 80250e48-a06c-4aaf-8351-c82b5f736391) |
 | `sf-sweep-alerts` | Worker | https://sf-sweep-alerts.miggyman7.workers.dev | uploaded with D1 binding, vars and the `VAPID_PRIVATE_KEY` secret; cron `* * * * *` set; `/api/health` ok |
 
 
