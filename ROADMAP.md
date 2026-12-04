@@ -127,23 +127,37 @@ git merges.
   session. Merged as [#17](https://github.com/mvaldes7/sf-sweep/pull/17) (`77e111b`) and deployed to production as
   Pages deployment `80250e48-a06c-4aaf-8351-c82b5f736391` (Dec 3, 2026, 3:48 PM PST; rollback target
   `8d54cb42-b3c0-4e8b-b5f6-34658a39c39e`).
+- **Stop the My car card covering the Plan date on a phone (Dec 3, 2026).** Mike: "Fix this overlap issue." On a
+  phone in Plan mode with a parked car, both cards were `position: fixed` at the same bottom edge, so the car
+  card covered the "PLAN - SWEEPING ON" date heading. `#plan` and `#car` now live in a `#dock` column (plan above
+  car, 8px gap) that sits above the attribution bar. The column's max height leaves the header, a 96px strip of
+  map, and the attribution visible; it scrolls if both cards cannot fit. `--top-h` is measured live. Desktop is
+  unchanged: plan stays bottom-left, car stays bottom-right. A Playwright test asserts no bounding-box overlap at
+  390x844 and 360x740, with and without a saved car, and on desktop. Before/after shots are in
+  `docs/layout-shots/`. Merged as [#18](https://github.com/mvaldes7/sf-sweep/pull/18) (`3e1e023`) and deployed to
+  production as Pages deployment `96e05556-bf9b-44b5-9d12-cd517c1891ed` (Dec 3, 2026, 5:56 PM PST; rollback
+  target `80250e48-a06c-4aaf-8351-c82b5f736391`).
+- **Curb Watch app icon (Dec 3, 2026).** Mike: "update the app icon to match the new color scheme." The same
+  street-grid motif, recolored to a parchment `#eae8de` background. `#18` also temporarily drew every stroke in
+  teal `#005e5a`. `scripts/build-icons.py` writes `public/icons/icon.svg`, PNG fallbacks (`icon-32.png`,
+  `icon-192.png`, `icon-512.png`), a 180px `apple-touch-icon.png`, a maskable 512 with the motif inset in the 80%
+  safe zone, and `public/favicon.ico` (16/32/48). The manifest keeps `theme_color` and `background_color` at
+  `#eae8de` and lists the maskable icon separately (`purpose: maskable`). `index.html` `theme-color` stays
+  `#eae8de`. No emoji. Shipped in the same [#18](https://github.com/mvaldes7/sf-sweep/pull/18) deploy as the
+  overlap fix (`3e1e023`, Pages `96e05556-bf9b-44b5-9d12-cd517c1891ed`). Mike later clarified he wanted the
+  original red, green, and yellow street lines kept, with only the background updated (see In progress).
 
 ## In progress
 
-- **Stop the My car card covering the Plan date on a phone (Dec 3, 2026, in review).** Mike: "Fix this overlap
-  issue." On a phone in Plan mode with a parked car, both cards were `position: fixed` at the same bottom edge, so
-  the car card covered the "PLAN - SWEEPING ON" date heading. `#plan` and `#car` now live in a `#dock` column
-  (plan above car, 8px gap) that sits above the attribution bar. The column's max height leaves the header, a
-  96px strip of map, and the attribution visible; it scrolls if both cards cannot fit. `--top-h` is measured live.
-  Desktop is unchanged: plan stays bottom-left, car stays bottom-right. A Playwright test asserts no bounding-box
-  overlap at 390x844 and 360x740, with and without a saved car, and on desktop. Before/after shots are in
-  `docs/layout-shots/`.
-- **Curb Watch app icon (Dec 3, 2026, in review).** Mike: "update the app icon to match the new color scheme."
-  The same street-grid motif, recolored to parchment `#eae8de` and teal `#005e5a`. `scripts/build-icons.py`
-  writes `public/icons/icon.svg`, PNG fallbacks (`icon-32.png`, `icon-192.png`, `icon-512.png`), a 180px
-  `apple-touch-icon.png`, a maskable 512 with the motif inset in the 80% safe zone, and `public/favicon.ico`
-  (16/32/48). The manifest keeps `theme_color` and `background_color` at `#eae8de` and lists the maskable icon
-  separately (`purpose: maskable`). `index.html` `theme-color` stays `#eae8de`. No emoji.
+- **Restore the original red, green, and yellow street lines on the parchment icon (Dec 3, 2026, in review).**
+  Mike: "I liked the red, green, and yellow lines, I just wanted the background updated." The pre-#18 icon
+  (`fcdad62` through `3e1e023^`) used green horizontals `#2bd96b`, a red solid vertical `#ff4d5e`, and a yellow
+  dashed vertical `#ffc83d` on near-black `#0b0b0d`. This change puts those exact strokes back and keeps the
+  parchment `#eae8de` background and manifest/theme colors from #18. `pnpm icons` regenerates every size.
+  WCAG 2.1 contrast against parchment is weak for all three strokes (green 1.52:1, red 2.64:1, yellow 1.26:1;
+  graphics floor is 3:1). Colors are left as Mike asked; the previous all-teal icon was 6.22:1. The maskable
+  motif stays inside the center 80% circle (`MASKABLE_SCALE=0.76`; farthest line pixel 161px vs a 204.8px safe
+  radius). Old, new, and circle-masked previews are in `docs/icon-shots/`.
 
 ## Planned / backlog
 
