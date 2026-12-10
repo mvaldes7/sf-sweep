@@ -163,6 +163,8 @@ git merges.
 
 ## In progress
 
+- **Agent rules: roadmap and deploy log after a work item ships** (in review, this PR): adds the "After a work item ships: roadmap and deploy log" checklist to `AGENTS.md` and a pointer in `CLAUDE.md`, so agents keep `ROADMAP.md` statuses current and log each production Pages deploy in `docs/DEPLOY.md` and here. Mike: "yes" (to adding the same rules to the other app repos; relayed by Product Lead). Docs only.
+
 ## Planned / backlog
 
 GitHub issues hold the backlog.
