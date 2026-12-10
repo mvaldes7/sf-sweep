@@ -145,11 +145,10 @@ git merges.
   `#eae8de` and lists the maskable icon separately (`purpose: maskable`). `index.html` `theme-color` stays
   `#eae8de`. No emoji. Shipped in the same [#18](https://github.com/mvaldes7/sf-sweep/pull/18) deploy as the
   overlap fix (`3e1e023`, Pages `96e05556-bf9b-44b5-9d12-cd517c1891ed`). Mike later clarified he wanted the
-  original red, green, and yellow street lines kept, with only the background updated (see In progress).
+  original red, green, and yellow street lines kept, with only the background updated (see the icon line
+  correction below).
 
-## In progress
-
-- **Restore the original red, green, and yellow street lines on the parchment icon (Dec 3, 2026, in review).**
+- **Restore the original red, green, and yellow street lines on the parchment icon (Dec 3, 2026).**
   Mike: "I liked the red, green, and yellow lines, I just wanted the background updated." The pre-#18 icon
   (`fcdad62` through `3e1e023^`) used green horizontals `#2bd96b`, a red solid vertical `#ff4d5e`, and a yellow
   dashed vertical `#ffc83d` on near-black `#0b0b0d`. This change puts those exact strokes back and keeps the
@@ -157,7 +156,12 @@ git merges.
   WCAG 2.1 contrast against parchment is weak for all three strokes (green 1.52:1, red 2.64:1, yellow 1.26:1;
   graphics floor is 3:1). Colors are left as Mike asked; the previous all-teal icon was 6.22:1. The maskable
   motif stays inside the center 80% circle (`MASKABLE_SCALE=0.76`; farthest line pixel 161px vs a 204.8px safe
-  radius). Old, new, and circle-masked previews are in `docs/icon-shots/`.
+  radius). Old, new, and circle-masked previews are in `docs/icon-shots/`. Merged as
+  [#19](https://github.com/mvaldes7/sf-sweep/pull/19) (`30519228`) and deployed to
+  production as Pages deployment `4b82f366-7212-4e54-92ec-4e2d85a94396` (Dec 3, 2026, 11:24 PM PST; rollback
+  target `96e05556-bf9b-44b5-9d12-cd517c1891ed`).
+
+## In progress
 
 ## Planned / backlog
 
